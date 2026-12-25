@@ -1,0 +1,8 @@
+{
+  "seed": "e5",
+  "start": 0,
+  "end": 20,
+  "direction": "backward",
+  "max_hops": 6,
+  "max_events": 2
+}
