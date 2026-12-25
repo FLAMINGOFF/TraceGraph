@@ -7,9 +7,27 @@
 | M1 离线回放 | 冻结协议 14/14，另有 10 项独立回放测试。禁用第三方包后可单独回放。 | 仅覆盖规范化投影 |
 | M2 数据接入 | 存储测试 14/14，包括中断恢复、冲突隔离、抽查 50 行和列存核对。公开 eCAR 小切片 100/100 回查。 | 官方数据分片的多源联测 |
 | M3 持久化查询 | 图测试 10/10，含 14 组回放对照、主机隔离、严格模式、边预算和网络匹配。 | 真实跨传感器数据的独立校验 |
-| M4 桌面工作台 | 前端构建、浏览器交互、冻结引擎通信和 Rust 进程重启通过。生成 Linux x86_64 deb。 | 无图形会话，原生窗口、文件选择器和 Apple Silicon 离线安装待验证 |
-| M5 实验与发布 | 完成三种方法、两组种子、八种条件的合成评估，另测百万条持久化导入。 | OpTC 独立留出实验、Windows x64 原生安装、签名和公证 |
+| M4 桌面工作台 | 前端构建、浏览器交互、引擎通信、Rust 重启和 Apple Silicon 原生试装及两次启动通过。 | Mac 断网、无开发环境和原生文件对话框待测，Linux 无图形会话 |
+| M5 实验与发布 | 完成三种方法、两组种子、八种条件的合成评估，另测百万条持久化导入。Windows x64 已打包、试装和重放。 | OpTC 独立留出实验、签名和公证 |
 | 端到端 | 服务测试 6/6，覆盖双向查询、续查、旧快照复核、篡改拦截、跨案件、取消和 IPC 协议。 | 系统级磁盘满、安装卸载和原生窗口取消待测 |
+
+## 0.1.0 安装包核验
+
+[独立试装记录](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51863104644)使用全新的 GitHub 托管运行器。Mac 从磁盘映像复制应用后弹出映像，Windows 运行 NSIS 安装程序。两个平台分别启动原生窗口两次，两次都写出了新的调查记录，查询编号、快照和结果摘要一致。再由安装目录内的引擎重放，均得到 10 个事件、9 条边，无截断。构建时各自通过 40 项测试、14 组回放、11 项身份测试和冻结引擎测试。
+
+| 测试包 | 对应构建 | 实测范围 |
+| --- | --- | --- |
+| TraceGraph_0.1.0_aarch64.dmg | [e745a09](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51861407776/job/160337018438) | [Apple Silicon 试装、重开和重放通过](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51863104644/job/160342449983) |
+| TraceGraph_0.1.0_x64-setup.exe | [8606d12](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51862136148/job/160339353078) | [Windows x64 试装、重开和重放通过](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51863104644/job/160342449704) |
+| TraceGraph_0.1.0_amd64.deb | 8606d12 的 Linux 本机构建 | 解包、引擎和浏览器交互通过，未在图形桌面安装 |
+
+两个原生安装包使用相同的业务代码。后一次构建调整了 Rust 依赖锁，增加了试装检查和文档。这里列出的摘要对应实际试装的文件。重新构建的时间戳等元数据可能不同。运行器带有开发工具并可联网，不能据此认定无 Python、断网、系统信任提示或安装卸载已通过验收。未使用发布者证书签名或 Apple 公证。
+
+```text
+67aa3fd1f7f351277cc1bdd0317875671910861ee7a76407126db38559f2fffc  TraceGraph_0.1.0_aarch64.dmg
+331a1a5e607d62522c82465bb6e634e3965f1a8bbeba4bcfce784863a4dedbe8  TraceGraph_0.1.0_x64-setup.exe
+7f60b8e31eacc88e6a931c49346566e15507ef1541a94ebdb008900a87214a6f  TraceGraph_0.1.0_amd64.deb
+```
 
 ## 复现检查
 
@@ -26,7 +44,7 @@ python3 tools/smoke_engine.py
 
 桌面层按[构建步骤](docs/DESKTOP.md)运行 `npm ci`、`npm run build`、`cargo test --locked` 和 `npm run tauri -- build --ci --bundles deb -- --locked`。初次编译遇到宏版本不匹配。第一轮 Apple Silicon 生成了 DMG，Windows 在图标生成阶段找不到函数。为使代码生成与 Tauri 2.11.6 保持兼容，将 tauri-macros、tauri-codegen 和 tauri-build 同步锁定为 2.6.3。跨平台构建和独立试装的实际状态见 [Actions](https://github.com/FLAMINGOFF/TraceGraph/actions)。Rust 通信测试首次假设固定测试产物路径，改为按编译目标定位打包引擎后通过 1/1。Linux 本机链接已安装的 GTK 和 WebKitGTK，共享库的 pkg-config 元数据在临时构建目录中按本机库生成。
 
-用 `dpkg-deb -x` 解出产物，逐字节比对引擎，再用 `python3 tools/smoke_engine.py <解出引擎>` 和 `python3 desktop/tests/browser_smoke.py` 复测。后者以 `TRACEGRAPH_ENGINE` 指向解出的引擎。测试覆盖 1024、1440、2200 像素宽度，含遮盖、显示、重新遮盖、搜索、正反向查询、继续、重放、证据、导出、重载和案件切换。虚拟显示服务无法建立本地套接字，原生图形流程尚未跑通。浏览器测试使用本地编译资源，替代 Tauri 窗口和文件选择器。
+用 `dpkg-deb -x` 解出产物，逐字节比对引擎，再用 `python3 tools/smoke_engine.py <解出引擎>` 和 `python3 desktop/tests/browser_smoke.py` 复测。后者以 `TRACEGRAPH_ENGINE` 指向解出的引擎。测试覆盖 1024、1440、2200 像素宽度，含遮盖、显示、重新遮盖、搜索、正反向查询、继续、重放、证据、导出、重载和案件切换。虚拟显示服务无法建立本地套接字，Linux 原生图形流程尚未跑通。浏览器测试使用本地编译资源，替代 Tauri 窗口和文件选择器。
 
 ## 结果解释
 
@@ -34,4 +52,4 @@ python3 tools/smoke_engine.py
 - [存储基准](docs/BENCHMARK.md)的 100 万条合成输入在 90.432 秒内导入并建图，峰值 RSS 为 248.4 MiB。300 次预热查询中 294 次达到深度上限，不能将其延迟当作完整溯源速度。
 - [合成评估](docs/EVALUATION.md)给出参考边和噪声定义。未声明的时钟偏移使原始版本边召回率中位数下降至 50%。使用真实数据前应查明校时误差。
 - 当前仅提供全查询脱敏报告、命令行历史快照重放。图形界面尚无自选路径报告、历史快照管理或案件删除。证据副本未加密，依赖本机账户与磁盘保护。
-- 下一轮先在目标机实测安装、断网、取消、重开和原生文件对话框，再用获授权的多源 OpTC 留出片段进行人工核验。所有 Git 写入依照[身份检查流程](docs/GITHUB.md)执行。
+- 下一轮先在无开发环境的目标机实测断网安装、取消、重开和原生文件对话框，再用获授权的多源 OpTC 留出片段进行人工核验。所有 Git 写入依照[身份检查流程](docs/GITHUB.md)执行。
