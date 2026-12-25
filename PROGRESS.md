@@ -24,7 +24,7 @@ python3 tools/build_engine.py
 python3 tools/smoke_engine.py
 ```
 
-桌面层按[构建步骤](docs/DESKTOP.md)运行 `npm ci`、`npm run build`、`cargo test --locked` 和 `npm run tauri -- build --ci --bundles deb -- --locked`。初次编译遇到宏版本不匹配，锁定兼容的 tauri-macros 2.6.3 后通过。Rust 通信测试首次假设固定测试产物路径，改为按编译目标定位打包引擎后通过 1/1。Linux 本机链接已安装的 GTK 和 WebKitGTK，共享库的 pkg-config 元数据在临时构建目录中按本机库生成。
+桌面层按[构建步骤](docs/DESKTOP.md)运行 `npm ci`、`npm run build`、`cargo test --locked` 和 `npm run tauri -- build --ci --bundles deb -- --locked`。初次编译遇到宏版本不匹配。第一轮 Apple Silicon 生成了 DMG，Windows 在图标生成阶段找不到函数。为使代码生成与 Tauri 2.11.6 保持兼容，将 tauri-macros、tauri-codegen 和 tauri-build 同步锁定为 2.6.3。跨平台构建和独立试装的实际状态见 [Actions](https://github.com/FLAMINGOFF/TraceGraph/actions)。Rust 通信测试首次假设固定测试产物路径，改为按编译目标定位打包引擎后通过 1/1。Linux 本机链接已安装的 GTK 和 WebKitGTK，共享库的 pkg-config 元数据在临时构建目录中按本机库生成。
 
 用 `dpkg-deb -x` 解出产物，逐字节比对引擎，再用 `python3 tools/smoke_engine.py <解出引擎>` 和 `python3 desktop/tests/browser_smoke.py` 复测。后者以 `TRACEGRAPH_ENGINE` 指向解出的引擎。测试覆盖 1024、1440、2200 像素宽度，含遮盖、显示、重新遮盖、搜索、正反向查询、继续、重放、证据、导出、重载和案件切换。虚拟显示服务无法建立本地套接字，原生图形流程尚未跑通。浏览器测试使用本地编译资源，替代 Tauri 窗口和文件选择器。
 
