@@ -1,0 +1,67 @@
+name: TraceGraph desktop
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/desktop.yml'
+      - 'desktop/**'
+      - 'tracegraph/**'
+      - 'requirements*.txt'
+      - 'tools/*engine*.py'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.repository == 'FLAMINGOFF/TraceGraph' && !github.event.repository.private
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            target: aarch64-apple-darwin
+            bundle: dmg
+            file: dmg/*.dmg
+          - os: windows-2022
+            target: x86_64-pc-windows-msvc
+            bundle: nsis
+            file: nsis/*.exe
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      PYTHONUTF8: '1'
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check native toolchain
+        shell: bash
+        run: |
+          rustup default stable
+          rustc -vV | grep -F 'host: ${{ matrix.target }}'
+      - run: python -m pip install -r requirements-build.txt
+      - run: python -m unittest discover -s tests -v
+      - run: python tools/verify_replay.py
+      - run: python -B tools/test_identity.py
+      - run: python tools/build_engine.py
+      - run: python tools/smoke_engine.py
+      - run: npm ci --no-audit --no-fund
+        working-directory: desktop
+      - name: Build native installer
+        working-directory: desktop
+        run: npm run tauri -- build --ci --bundles ${{ matrix.bundle }} -- --locked
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TraceGraph-${{ matrix.target }}-test
+          path: desktop/src-tauri/target/release/bundle/${{ matrix.file }}
+          if-no-files-found: error
+          retention-days: 5

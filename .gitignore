@@ -33,3 +33,9 @@ node_modules/
 target/
 dist/
 build/
+/desktop/src-tauri/binaries/
+/desktop/src-tauri/gen/
+/desktop/src-tauri/target/
+*.spec
+*.pyz
+/desktop/.vite/

@@ -1,16 +1,12 @@
-# TraceGraph 开发交接
+# TraceGraph 开发入口
 
-本包面向 Codex，包含项目设计、第一阶段验收协议、14 组独立合成样例和只读身份检查工具。没有应用程序、真实数据、账号凭证或 Git 历史。
+仓库已经包含回放引擎、持久化案件图、桌面工作台和合成评估。运行方式见 [README](README.md)，继续开发前先看 [当前实测状态](PROGRESS.md) 和 [待验收项](TASKS.md)。历史设计和冻结样例保留在原位置。
 
-## 使用方式
-
-使用现有的 [FLAMINGOFF/TraceGraph](https://github.com/FLAMINGOFF/TraceGraph) 仓库及 main 分支。将解压后的 TraceGraph 目录交给 Codex，或在本地克隆后把目录里的项目文件合入仓库根目录。保留 .git、现有 README.md、LICENSE、已有代码和本地未提交改动。不要将开发包作为嵌套仓库。若旧版交接包已存在，先比较差异、合并用户改动，采用 v1.1 的连续开发约定。
-
-以下提示词包含开发结束后有条件地提交和推送到 main 的授权。仅做本地开发时，把最后一段中的 Git 写操作授权替换为“仅在本地完成全部开发和测试，不提交、不推送”。
+以下为 v1.1 交接提示词的存档，供有权操作仓库的所有者按需复用。不要重复导入旧包。实际写入权限以当前用户请求为准。
 
 ## 直接发给 Codex
 
-> 在我现有的 FLAMINGOFF/TraceGraph 仓库 main 分支继续开发。先合入我提供的 TraceGraph v1.1 交接材料，保留 README、LICENSE、历史及已有改动。通读 AGENTS.md、TASKS.md、PROGRESS.md、docs/DESIGN.md、docs/REPLAY.md、docs/GITHUB.md。一次连续实现 M1 至 M5 并执行最终集成回归，覆盖旧版对首轮范围的限制。直接修改代码并运行测试，不要只给计划。
+> 在我现有的 FLAMINGOFF/TraceGraph 仓库 main 分支继续开发。先核对现有实现和未通过的验收项，保留 README、LICENSE、历史及已有改动。通读 AGENTS.md、TASKS.md、PROGRESS.md、docs/DESIGN.md、docs/REPLAY.md、docs/GITHUB.md。一次连续实现 M1 至 M5 并执行最终集成回归，覆盖旧版对首轮范围的限制。直接修改代码并运行测试，不要只给计划。
 >
 > 每阶段落实实际功能，测试、修复、回归、记录进度后直接进入下一阶段，不询问是否继续。常规方案自行决定。缺少真实 OpTC、系统平台、签名条件、网络或 Git 权限时只标记具体受阻项，继续其他工作，最后重试。用合成样例验证可测部分，禁止虚报真实数据和跨平台结果。每次更新 PROGRESS.md 都写明下一步，恢复会话时核对后续做。
 >
@@ -18,7 +14,7 @@
 
 ## 先确认交接包
 
-在解压根目录使用 Python 3.11 或更新版本。Windows 可将 `python3` 替换为对应的 Python 启动命令。
+在仓库根目录使用 Python 3.11 或更新版本。Windows 可将 `python3` 替换为对应的 Python 启动命令。
 
 ```bash
 python3 tools/verify_replay.py --fixtures-only

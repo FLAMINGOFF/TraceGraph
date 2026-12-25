@@ -1,0 +1,141 @@
+"""One-shot JSON commands and a concurrent, local stdin/stdout IPC protocol."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from . import service
+from .adapters import KINDS
+
+METHODS = ('cases', 'demo', 'import', 'trace', 'search', 'evidence', 'export', 'rerun',
+           'continue', 'manifest', 'reconcile')
+
+
+def error_code(exc):
+    if isinstance(exc, ValueError) and re.fullmatch('[A-Z_]{2,48}', str(exc)):
+        return str(exc)
+    return 'REQUEST_FAILED'
+
+
+def serve(root, source, sink):
+    """Newline-delimited messages. Request IDs correlate out-of-order replies."""
+    active = {}
+    lock = threading.Lock()
+    output = threading.Lock()
+
+    def send(request_id, **body):
+        payload = json.dumps(dict(protocol=1, request_id=request_id, **body), ensure_ascii=True)
+        with output:
+            sink.write((payload + "\n").encode())
+            sink.flush()
+
+    def handle(i, method, params, stop):
+        try:
+            result = service.dispatch(root, method, params, stop.is_set)
+            send(i, result=result)
+        except Exception as error:
+            send(i, error='CANCELLED' if stop.is_set() else error_code(error))
+        finally:
+            with lock:
+                active.pop(i, None)
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for line in source:
+            req_id = None
+            try:
+                if len(line) > 2**20:
+                    raise ValueError('FRAME_TOO_LARGE')
+                req = json.loads(line.decode('utf-8'))
+                if type(req['request_id']) is not int or req['protocol'] != 1:
+                    raise ValueError('INVALID_FRAME')
+                req_id = req['request_id']
+                method = req['method']
+                params = req.get('params', {})
+                if not isinstance(params, dict) or 'sources' in params:
+                    raise ValueError('INVALID_FRAME')
+                if method == "cancel":
+                    with lock:
+                        for idx, (m, stop) in active.items():
+                            if m in ('trace', 'import', 'search', 'rerun', 'continue') and idx == params.get('target', idx):
+                                stop.set()
+                    send(req_id, result={'cancelled': True})
+                elif method in METHODS:
+                    flag = threading.Event()
+                    with lock:
+                        if req_id in active or len(active) >= 32:
+                            raise ValueError('BUSY')
+                        active[req_id] = (method, flag)
+                    pool.submit(handle, req_id, method, params, flag)
+                else:
+                    raise ValueError('INVALID_METHOD')
+            except (KeyError, TypeError, ValueError, RecursionError) as error:
+                send(req_id, error=error_code(error))
+    return 0
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        raise ValueError('INVALID_ARGUMENTS')
+
+
+def cli(argv):
+    parser = Parser(prog='tracegraph', description="Offline trace investigation. For M1 use replay --help.",
+                    allow_abbrev=False)
+    subs = parser.add_subparsers(dest='method', required=True)
+    for name in (*METHODS, 'ipc'):
+        cmd = subs.add_parser(name, allow_abbrev=False)
+        cmd.add_argument('--root', type=Path, default=Path(os.environ.get(
+            'TRACEGRAPH_HOME', Path.home() / '.tracegraph' / 'cases')))
+        if name in ('cases', 'demo', 'ipc'):
+            continue
+        cmd.add_argument('--case', dest='case_id', required=True)
+        if name == 'import':
+            cmd.add_argument('--source', action='append', nargs=2, metavar=('FORMAT','PATH'),
+                             help='repeatable: '+', '.join(sorted(KINDS)), required=True)
+            cmd.add_argument('--sqlite-only', action='store_true')
+            continue
+        cmd.add_argument('--snapshot', dest='snapshot_id')
+        if name == 'search':
+            cmd.add_argument('--text', default='')
+            cmd.add_argument('--limit', type=int, default=100)
+            cmd.add_argument('--offset', type=int, default=0)
+        if name == 'evidence':
+            cmd.add_argument('--event', dest='event_id', required=True)
+            cmd.add_argument('--show-raw', action='store_true')
+        if name == 'trace':
+            cmd.add_argument('--seed', required=True)
+            cmd.add_argument('--direction', choices=['forward','backward'], default='backward')
+            cmd.add_argument('--strict', action='store_true')
+            for arg in ('start', 'end'):
+                cmd.add_argument('--'+arg, type=int, help='UTC microseconds')
+        if name in ('trace','continue'):
+            for arg in ('max-hops','max-events','max-edges'):
+                cmd.add_argument('--'+arg, type=int)
+        if name in ('rerun', 'continue', 'export'):
+            cmd.add_argument('--run', dest='run_id', required=True)
+        if name == 'export':
+            cmd.add_argument('--to', dest='path', required=True, type=Path)
+    try:
+        args = vars(parser.parse_args(argv))
+        method = args.pop('method')
+        root = args.pop('root')
+        if method == 'ipc':
+            return serve(root, sys.stdin.buffer, sys.stdout.buffer)
+        if method == 'import':
+            args['sources'] = [(kind, Path(path)) for kind, path in args.pop('source')]
+            if args.pop('sqlite_only'):
+                args['parquet'] = False
+        result = service.dispatch(root, method, {k:v for k,v in args.items() if v is not None})
+        if method == 'evidence' and not args['show_raw']:
+            result.pop('raw', None)
+        print(json.dumps(result, ensure_ascii=True, separators=(',', ':')))
+        return 0
+    except Exception as error:
+        print(error_code(error), file=sys.stderr)
+        return 2
