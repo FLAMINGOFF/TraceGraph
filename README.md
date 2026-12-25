@@ -2,9 +2,18 @@
 
 本地离线的事件溯源与依赖图调查工作台。用一条已知事件定位可能的上游输入，或追踪后续影响，再回到原始日志逐行核对。仅用于已获授权的离线数据。
 
-![TraceGraph 桌面工作台实测画面，合成案件 Demo-01](docs/figures/desktop-demo.png)
+![TraceGraph 桌面工作台实测画面，合成案件 Demo-01](docs/figures/desktop-v1.png)
 
-**0.1.0 研究预览版** · [桌面构建与验证](docs/DESKTOP.md) · [实测进度](PROGRESS.md) · [原始设计](docs/DESIGN.md) · [查询基准](docs/BENCHMARK.md) · [故障实验](docs/EVALUATION.md)
+**1.0.0 桌面验收版 · 无发布者签名或公证** · [使用手册](docs/WORKBENCH.md) · [桌面构建与验证](docs/DESKTOP.md) · [实测进度](PROGRESS.md) · [原始设计](docs/DESIGN.md) · [查询基准](docs/BENCHMARK.md) · [故障实验](docs/EVALUATION.md)
+
+## 调查工作流
+
+| 任务 | 如何使用 |
+|---|---|
+| 建案和导入 | [数据接入](docs/STORAGE.md)支持 EVTX、Sysmon、Auditd、Zeek、Suricata、经典 PCAP、CloudTrail、Azure、GCP 及原有 OpTC 来源。按来源指定时钟偏移与不确定范围。 |
+| 复核路径 | [分析面板](docs/ANALYTICS.md)展示规则命中、ATT&CK 标签、候选路径及评分依据。可导入受限 Sigma YAML、播放事件序列、折叠分组、查询本地助手并按引用返回证据。 |
+| 管理案件 | [案件菜单](docs/WORKBENCH.md)提供快照差异、查询重放、审计交接、加密归档和恢复。跨案命中只作线索。**工作目录仍为明文。** |
+| 离线实验 | [紧凑索引](docs/ADJACENCY.md)、[图模型实验](docs/ANALYTICS.md#图神经网络实验)与 [OpTC 留出评估](docs/OPTC.md)相互独立。未用真实留出集验证攻击识别效果。 |
 
 ## 先看一个能复核的例子
 
@@ -13,7 +22,7 @@
 - 时间线支持搜索事件、主机、进程及对象。双击事件更换起点，单击图节点查看来源与规则。
 - 默认隐藏非演示案件中的标识。手动解除遮盖后才能展开本地原文。案件名和搜索框仍显示原值，请使用无敏感信息的案件代号。
 - 查询会标记跳数、事件数或边数截断。扩大预算可从同一快照重新计算。时间条件约束图遍历，时间线仍可搜索整个快照。
-- 导出前复查索引、来源和行摘要。报告包括 Markdown 摘要、化名证据表、查询记录和校验文件。报告保留时间、摘要及行号，分享前仍须复核。
+- 导出前复查索引、来源和行摘要。报告包括 Markdown 摘要、化名证据表、查询记录和校验文件。可限定路径并加选 HTML、PDF、DOCX。精简模式隐去时间、行号和原文摘要，分享前仍须复核。
 
 ## 不装桌面端也能运行
 
@@ -61,4 +70,4 @@ python3 tools/verify_replay.py
 python3 -B tools/test_identity.py
 ```
 
-完整列存测试需要 `requirements.txt`。桌面、冻结引擎及界面验证步骤见[构建说明](docs/DESKTOP.md)。只有合成数据随仓库分发。许可证见 [LICENSE](LICENSE)。
+全套测试请先安装 `requirements.txt` 和 `numpy==2.3.5`。建议用独立环境构建安装包，避免把可选的索引实验依赖带入。桌面、冻结引擎及界面验证步骤见[构建说明](docs/DESKTOP.md)。只有合成数据随仓库分发。许可证见 [LICENSE](LICENSE)。

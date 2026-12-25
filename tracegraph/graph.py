@@ -22,34 +22,34 @@ CREATE TABLE issues(event_id TEXT, code TEXT, PRIMARY KEY(event_id,code)) WITHOU
 def _files(db, edge, flag):
     # Read/write intervals are closed. A read can see the last replacement only
     # if all earlier writes provably ended before it and no concurrent write exists.
-    records = db.execute("""SELECT kind,host,object,id,lo,hi,op FROM events
-        WHERE op IN ('read','partial','replace') AND object IS NOT NULL
+    # Two monotone streams keep even a single very hot object's history off
+    # the Python heap. Retain the last writer and the maximum older end time.
+    reads = db.execute("""SELECT kind,host,object,id,lo,hi FROM events
+        WHERE op='read' AND object IS NOT NULL ORDER BY kind,host,object,lo,id""")
+    writes = iter(db.execute("""SELECT kind,host,object,id,lo,hi,op FROM events
+        WHERE op IN ('partial','replace') AND object IS NOT NULL
         UNION ALL SELECT kind,host,object,id,lo,hi,'partial' AS op FROM conflicted_writes
-        ORDER BY kind,host,object,lo,id""")
-    for _, rows in groupby(records, itemgetter(0, 1, 2)):
-        reads, writes = [], []
-        for _, _, _, event, lo, hi, op in rows:
-            (reads if op == 'read' else writes).append((lo, hi, event, op))
-        j = 0
-        prior_hi = None
-        for lo, hi, target, _ in reads:
-            while j < len(writes) and writes[j][0] < lo:
-                if j:
-                    prev = writes[j - 1][1]
-                    prior_hi = prev if prior_hi is None else max(prev, prior_hi)
-                j += 1
-            if j < len(writes) and writes[j][0] <= hi:
+        ORDER BY kind,host,object,lo,id"""))
+    nxt = next(writes, None)
+    for key, rows in groupby(reads, itemgetter(0, 1, 2)):
+        while nxt is not None and nxt[:3] < key:
+            nxt = next(writes, None)
+        last = prior_hi = None
+        for _, _, _, target, lo, hi in rows:
+            while nxt is not None and nxt[:3] == key and nxt[4] < lo:
+                if last is not None:
+                    prior_hi = last[5] if prior_hi is None else max(prior_hi,last[5])
+                last, nxt = nxt, next(writes,None)
+            if nxt is not None and nxt[:3] == key and nxt[4] <= hi:
                 flag(target, 'ambiguous_version')
-            elif not j:
+            elif last is None:
                 flag(target, 'missing_version')
+            elif last[5] >= lo or (prior_hi is not None and prior_hi >= last[4]):
+                flag(target, 'ambiguous_version')
+            elif last[6] == 'partial':
+                flag(target, 'partial_version')
             else:
-                start, end, writer, mode = writes[j - 1]
-                if end >= lo or (prior_hi is not None and prior_hi >= start):
-                    flag(target, 'ambiguous_version')
-                elif mode == 'partial':
-                    flag(target, 'partial_version')
-                else:
-                    edge(writer, target, 'version')
+                edge(last[3], target, 'version')
 
 
 def _actors(db, edge, flag):
@@ -72,17 +72,19 @@ def _actors(db, edge, flag):
             edge(last, pending, 'actor')
 
     # Only the first unambiguous action of a newly created instance is attached.
-    creates = db.execute("""SELECT host,object,id,hi FROM events WHERE op='create'
-        AND actor IS NOT NULL AND object IS NOT NULL AND actor!=object ORDER BY host,object""")
-    for (host, child), group in groupby(creates, itemgetter(0, 1)):
-        rows = list(group)
-        if len(rows) > 1:
-            for row in rows:
-                flag(row[2], 'duplicate_instance')
+    creates = db.execute("""SELECT kind,host,object,id,hi FROM events WHERE op='create'
+        AND actor IS NOT NULL AND object IS NOT NULL AND actor!=object ORDER BY kind,host,object""")
+    for (source, host, child), group in groupby(creates, itemgetter(0, 1, 2)):
+        _, _, _, creator, created = next(group)
+        second = next(group, None)
+        if second is not None:
+            flag(creator, 'duplicate_instance')
+            flag(second[3], 'duplicate_instance')
+            for row in group:
+                flag(row[3], 'duplicate_instance')
             continue
-        _, _, creator, created = rows[0]
         observations = db.execute("""SELECT id,lo,hi FROM events
-              WHERE kind='ecar' AND host=? AND actor=? ORDER BY lo,id LIMIT 2""", (host, child)).fetchall()
+              WHERE kind=? AND host=? AND actor=? ORDER BY lo,id LIMIT 2""", (source, host, child)).fetchall()
         if observations:
             first = observations[0]
             if created >= first[1] or (len(observations) == 2 and observations[1][1] <= first[2]):
@@ -113,7 +115,7 @@ def _network(db, edge, flag):
             continue
         matches = []
         for uid, left, right, raw in db.execute("""SELECT id,lo,hi,meta FROM events
-                WHERE kind='bro' AND object=? AND t BETWEEN ? AND ?""",
+                WHERE kind IN ('bro','zeek') AND object=? AND t BETWEEN ? AND ?""",
                 (bro_id, lo - SKEW_LIMIT, hi + SKEW_LIMIT)):
             net = json.loads(raw)
             if net.get('sensor') != sensor or any(props[k] != net.get(k) for k in fields):
@@ -138,7 +140,7 @@ def build_graph(db: sqlite3.Connection):
     for ddl in SCHEMA.split(';'):
         if ddl.strip():
             db.execute(ddl)
-    db.execute("CREATE INDEX flow_objects ON events(kind,object,t) WHERE kind='bro'")
+    db.execute("CREATE INDEX flow_objects ON events(kind,object,t) WHERE kind IN ('bro','zeek')")
     db.execute("""INSERT INTO versions SELECT id,object,host,op FROM events
                    WHERE op IN ('replace','partial') AND object IS NOT NULL""")
     db.execute("""INSERT INTO issues SELECT id,'missing_object' FROM events
@@ -189,6 +191,8 @@ def trace(db, seed, direction='backward', start=-(2**63), end=2**63-1,
     reason = None
     for depth in range(max_hops + 1):
         choices = {}
+        # Keep one extra unseen target to signal truncation even after pruning.
+        keep = min(max_events-len(selected), max_edges-len(tree)) + 1
         for key in frontier:
             for nxt, t, lo, hi, kind in db.execute(neighbors, (key,)):
                 if nxt in selected or hi < start or lo >= end:
@@ -199,6 +203,8 @@ def trace(db, seed, direction='backward', start=-(2**63), end=2**63-1,
                 rank = (kind == 'actor', t, nxt, key, kind)
                 if nxt not in choices or rank < choices[nxt]:
                     choices[nxt] = rank
+                    if len(choices) >= max(2*keep, 64):
+                        choices = {r[2]:r for r in sorted(choices.values())[:keep]}
         if not choices:
             break
         if depth == max_hops:

@@ -17,7 +17,8 @@ subprocess.run([sys.executable, '-m', 'PyInstaller', '--onefile', '--noconfirm',
                 '--name', 'tracegraph-engine', '--paths', str(root),
                 '--distpath', str(stage / 'dist'), '--workpath', str(stage / 'tmp'),
                 '--specpath', str(stage), '--hidden-import=_duckdb',
-                '--collect-all=pyarrow', '--collect-submodules=duckdb',
+                '--collect-all=pyarrow', '--collect-all=evtx', '--collect-data=docx',
+                '--collect-data=reportlab', '--hidden-import=nacl._sodium', '--collect-submodules=duckdb',
                 str(root / 'tools' / 'engine_entry.py')], cwd=root, check=True)
 dest = out / ('tracegraph-engine-' + target + suffix)
 shutil.copy2(stage / 'dist' / ('tracegraph-engine'+suffix), dest)

@@ -1,4 +1,4 @@
-"""Exercise a frozen sidecar twice, from an empty directory outside the source tree."""
+"""Exercise a frozen sidecar across independent launches, from an empty directory outside the source tree."""
 from __future__ import annotations
 
 import hashlib
@@ -55,7 +55,30 @@ def main():
         assert len(checks) == 3
         for name, digest in checks.items():
             assert hashlib.sha256((directory / name).read_bytes()).hexdigest() == digest
-    print("PASS frozen IPC, Parquet/DuckDB, evidence, restart, replay and report checksums")
+        sys.path.insert(0, str(ROOT / "tests"))
+        from evtx_fixture import synthetic_evtx
+        native = home / "sample.evtx"
+        native.write_bytes(synthetic_evtx())
+        secret = os.urandom(24).hex()
+        rules = "title: Demo read\nlogsource: {product: replay}\ndetection:\n  read: {op: read}\n  condition: read"
+        archive, result, a, b, evtx, analysis = communicate(binary, home, [
+            ("seal",dict(**ref,path=str(home),password=secret)),
+            ("export",dict(**run,path=str(home),privacy="minimal",formats=["html","pdf","docx"])),
+            ("ask",dict(**run,question="Which file was read?")),
+            ("scan",dict(**ref,rules=rules)),
+            ("import",dict(case_id="Binary",kind="evtx",path=str(native))),
+            ("analyze",dict(case_id=demo["case_id"],run_id=graph["run_id"],gnn=True))])
+        assert evtx["operations"] == {"auth":1}
+        assert a["citations"] and a["mode"]=="offline"
+        assert len(b["findings"]) == 2 and analysis["paths"] and analysis["model"]
+        assert all((home / result["folder"] / ("report."+ext)).is_file() for ext in ("html","pdf","docx"))
+        with tempfile.TemporaryDirectory() as another:
+            restored, = communicate(binary, Path(another), [
+                ("restore",dict(case_id="Packaged",password=secret,path=str(home / archive["folder"])))])
+            assert restored["snapshot_id"] == ref["snapshot_id"]
+            replay, = communicate(binary,Path(another),[("rerun",run)])
+            assert replay == trace
+    print("PASS packaged IPC, Parquet/DuckDB, EVTX, evidence, YAML, GNN, offline Q&A, archive and reports")
 
 
 if __name__ == "__main__":

@@ -1,22 +1,24 @@
 import { ReactNode, useEffect, useRef, useState } from 'react'
-import { Check, ChevronRight, FileUp, Folder, FolderPlus, Play, X } from 'lucide-react'
-import { CaseItem, Params, Translate, defaults, utc } from './model'
+import { FileUp, FolderPlus, FileText, Check, X } from 'lucide-react'
+import { CaseActions, Manager } from './Manager'
+import { CaseItem, CaseRef, Clock, ExportOptions, Params, Translate, defaults, utc } from './model'
 
 export type DialogName = 'cases' | 'import' | 'limits' | 'export'
 
-type DialogProps = {
+type DialogProps = CaseActions & {
   name: DialogName
   t: Translate
   cases: CaseItem[]
-  current?: CaseItem
+  current?: CaseRef
   close: () => void
   query: Params
   truncated: boolean
   apply: (query: Params) => void
-  openCase: (id: string) => void
+  path: string[]
+  clock: Clock
   demo: () => void
-  add: (id: string, kind: string) => void
-  confirmExport: () => void
+  add: (id: string, kind: string, clock: Clock) => void
+  confirmExport: (options: ExportOptions) => void
 }
 
 function Modal({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
@@ -41,7 +43,7 @@ function Modal({ title, close, children }: { title: string; close: () => void; c
 const dateText = (us?: number) => us == null ? '' : utc(us).slice(0, 23).replace(' ', 'T')
 const parseTime = (value: string) => value ? Date.parse(value + 'Z') * 1000 : undefined
 
-export default function Dialogs({ name, t, cases, current, close, query, truncated, apply, openCase, demo, add, confirmExport }: DialogProps) {
+export default function Dialogs({ name, t, cases, current, close, query, truncated, apply, reopen, managed, demo, add, path, clock, confirmExport }: DialogProps) {
   const [params, change] = useState(query)
   const [kind, source] = useState('replay')
   const [existing, append] = useState('')
@@ -54,19 +56,17 @@ export default function Dialogs({ name, t, cases, current, close, query, truncat
     (query.max_events !== params.max_events || query.max_hops !== params.max_hops)
   const nonDemo = cases.filter(c => c.case_id !== 'Demo-01')
 
-  if (name === 'cases') return <Modal title={t('本地案件', 'Local cases')} close={close}>
-    <div className="caseItems">
-      {cases.map(c => <button key={c.case_id} onClick={() => openCase(c.case_id)}>
-        <Folder size={18}/><div><strong>{c.case_id}</strong>
-          <span className="small mono">{c.count.toLocaleString()} {t('条记录', 'records')} · {utc(c.updated * 1000).slice(0,16)} UTC</span>
-        </div>
-        {current?.case_id === c.case_id ? <Check size={17} /> : <ChevronRight size={17}/>}
-      </button>)}
-    </div>
-    <button className="outline" onClick={demo}><Play/>{t('打开合成演示案件', 'Open synthetic demo')}</button>
+  const [offset, setOffset] = useState(clock.offset_us?.toString() ?? '')
+  const [spread, setSpread] = useState(clock.uncertainty_us?.toString() ?? '')
+  const validClock = [offset,spread].every(s => !s || /^-?\d+$/.test(s) && Number.isSafeInteger(Number(s))) && Number(spread) >= 0
+  const [scoped, scope] = useState(!!path.length)
+  const [minimal, redact] = useState(false)
+  const [formats, setFormats] = useState<string[]>([])
+  if (name === 'cases') return <Modal title={t('案件管理', 'Case manager')} close={close}>
+    <Manager t={t} current={current} cases={cases} demo={demo} reopen={reopen} managed={managed}/>
   </Modal>
   if (name === 'import') return <Modal title={t('导入本地数据', 'Import local data')} close={close}>
-    <form onSubmit={e => {e.preventDefault(); add(existing || newId, kind)}}>
+    <form onSubmit={e => {e.preventDefault(); if (validClock && (existing || (newId && !invalid))) add(existing || newId, kind, {offset_us: offset ? Number(offset) : undefined, uncertainty_us: spread ? Number(spread) : undefined})}}>
       <label>{t('案件', 'Case')}
         <select value={existing} onChange={e => append(e.target.value)}>
           <option value="">{t('新建案件','Create a case')}</option>
@@ -84,15 +84,33 @@ export default function Dialogs({ name, t, cases, current, close, query, truncat
       <label>{t('数据格式', 'Source format')}
         <select value={kind} onChange={e => source(e.target.value)}>
           <option value="replay">Replay · {t('规范化事件', 'Normalized events')}</option>
+          <option value="evtx">Windows EVTX · .evtx / JSONL</option>
+          <option value="sysmon">Sysmon · JSONL</option>
+          <option value="auditd">Linux auditd · audit.log / JSONL</option>
+          <option value="zeek">Zeek conn · TSV / JSONL</option>
+          <option value="suricata">Suricata EVE · JSONL</option>
+          <option value="pcap">PCAP · {t('数据包元数据','Packet metadata')}</option>
+          <option value="cloudtrail">AWS CloudTrail · JSONL</option>
+          <option value="azure">Azure Activity · JSONL</option>
+          <option value="gcp">Google Cloud Audit · JSONL</option>
           <option value="ecar">eCAR · {t('终端记录', 'Endpoint events')}</option>
           <option value="ecar-bro">eCAR-Bro · {t('关联表', 'Flow mapping')}</option>
-          <option value="bro">Bro / Zeek · {t('网络观测', 'Network observations')}</option>
+          <option value="bro">OpTC Bro · {t('网络观测', 'Network observations')}</option>
         </select>
       </label>
-      <p className="muted">{t('选择已获授权的 JSONL 文件，每行一个对象。应用在本地保存副本，追加数据将保留之前的快照。', 'Select an authorized JSONL file with one record per line. A copy is kept locally. Appending retains prior snapshots.')}</p>
+      <details className="clock" open={clock.offset_us !== undefined}>
+        <summary>{t('来源时钟校正（可选）','Source clock correction (optional)')}</summary>
+        <div className="fields">
+          <label>{t('偏移量 (μs)','Offset (μs)')}<input inputMode="numeric" placeholder="0" value={offset} onChange={e=>setOffset(e.target.value)}/></label>
+          <label>{t('不确定度 ± (μs)','Uncertainty ± (μs)')}<input inputMode="numeric" placeholder="0" value={spread} onChange={e=>setSpread(e.target.value)}/></label>
+        </div>
+        <small>{t('仅适用于此文件，校正时间 = 原时间 + 偏移量。','This file only. Corrected time = original time + offset.')}</small>
+        {!validClock && <p className="warning">{t('请使用整数微秒，不确定度须非负。','Use integers and nonnegative uncertainty.')}</p>}
+      </details>
+      <p className="muted">{t('仅选择已授权的本地文件。导入会保留原件副本，追加后仍可打开旧快照。', 'Use authorized files only. Originals are copied locally. Previous snapshots remain available when appending.')}</p>
       <div className="actions">
         <button type="button" className="outline" onClick={close}>{t('取消','Cancel')}</button>
-        <button className="primary" disabled={!existing && (invalid || !newId)}>
+        <button className="primary" disabled={!validClock || (!existing && (invalid || !newId))}>
           {existing ? <FileUp/> : <FolderPlus/>}{t('选择文件并导入','Choose file & import')}
         </button>
       </div>
@@ -100,10 +118,33 @@ export default function Dialogs({ name, t, cases, current, close, query, truncat
   </Modal>
 
   if (name === 'export') return <Modal title={t('导出脱敏报告', 'Export redacted report')} close={close}>
-    <p>{t('将当前查询的脱敏结果、证据索引和校验清单保存在本机。原始日志不会随报告导出。', 'Save the redacted result, evidence index and verification manifest for the current query on this device. Raw logs are excluded.')}</p>
+    <h3>{t('报告范围','Scope')}</h3>
+    <div className="segment tabs">
+      <button aria-pressed={!scoped} data-action="all-events" onClick={() => scope(false)}>{t('整个查询','Full query')}</button>
+      <button aria-pressed={scoped} disabled={!path.length} data-action="only-path" onClick={() => scope(true)}>
+        {t('选定路径','Selected path')}{!!path.length && ' · ' + path.length}
+      </button>
+    </div>
+    {!path.length && <p className="muted">{t('选中图中关联节点，再点击“聚焦路径”可仅导出该路径。', 'Choose a connected node and focus its path to enable a path-only report.')}</p>}
+    <h3>{t('隐私级别', 'Privacy')}</h3>
+    <div className="segment tabs">
+      <button data-action="standard" aria-pressed={!minimal} onClick={() => redact(false)}>{t('标准脱敏', 'Standard')}</button>
+      <button data-action="minimal" aria-pressed={minimal} onClick={() => redact(true)}>{t('最少信息', 'Minimal')}</button>
+    </div>
+    <p className="muted">{minimal
+      ? t('排除时间、来源定位和原始行摘要。仍保留化名及复核摘要。','Omits timestamps, source coordinates and record digests. Aliases and verification hashes remain.')
+      : t('保留事件时间、来源定位和原始行摘要，方便核对。','Includes event times, source coordinates and record digests for review.')}</p>
+    <h3>{t('附加格式', 'Additional formats')}</h3>
+    <div className="formatPicker">
+      {['html','docx','pdf'].map(k => <button className="outline" data-action={'format-' + k} key={k}
+        aria-pressed={formats.includes(k)} onClick={() => setFormats(formats.includes(k) ? formats.filter(v => v !== k) : [...formats, k])}>
+        {formats.includes(k) ? <Check/> : <FileText/>}{k.toUpperCase()}
+      </button>)}
+    </div>
+    <p className="muted">{t('默认包含 Markdown 摘要、证据索引、查询与校验清单。排除日志原文，分享前请检查仍可识别的信息。', 'Includes Markdown, evidence index, query and checksums. Raw logs are excluded. Review for identifying details before sharing.')}</p>
     <div className="actions">
       <button className="outline" onClick={close}>{t('取消','Cancel')}</button>
-      <button className="primary" onClick={confirmExport}>{t('选择目录','Choose folder')}</button>
+      <button className="primary" onClick={() => confirmExport({ event_ids: scoped ? path : undefined, formats, privacy: minimal ? 'minimal' : 'standard' })}>{t('选择目录','Choose folder')}</button>
     </div>
   </Modal>
 

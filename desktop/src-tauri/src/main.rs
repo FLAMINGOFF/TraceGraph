@@ -133,6 +133,19 @@ async fn dispatch(engine: State<'_, Arc<Engine>>, method: String, mut params: Va
                 | "cancel"
                 | "rerun"
                 | "continue"
+                | "seal"
+                | "restore"
+                | "snapshots"
+                | "audit"
+                | "attest"
+                | "diff"
+                | "remove"
+                | "transfer"
+                | "compare"
+                | "ask"
+                | "scan"
+                | "analyze"
+                | "manifest"
         )
     {
         return Err("INVALID_METHOD".into());
@@ -145,12 +158,19 @@ async fn dispatch(engine: State<'_, Arc<Engine>>, method: String, mut params: Va
             "import" => Some(
                 rfd::FileDialog::new()
                     .add_filter(
-                        "JSON Lines / gzip",
-                        &["jsonl", "json", "ndjson", "gz", "log"],
+                        "TraceGraph evidence",
+                        &[
+                            "jsonl", "json", "ndjson", "gz", "log", "evtx", "pcap", "cap", "tsv",
+                        ],
                     )
                     .pick_file(),
             ),
-            "export" => Some(rfd::FileDialog::new().pick_folder()),
+            "restore" => Some(
+                rfd::FileDialog::new()
+                    .add_filter("TraceGraph archive", &["tgcase"])
+                    .pick_file(),
+            ),
+            "export" | "seal" => Some(rfd::FileDialog::new().pick_folder()),
             _ => None,
         };
         if let Some(choice) = pick {

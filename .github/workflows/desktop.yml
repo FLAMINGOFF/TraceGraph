@@ -20,7 +20,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15
+          - os: macos-latest
             target: aarch64-apple-darwin
             bundle: dmg
             file: dmg/*.dmg
@@ -28,6 +28,10 @@ jobs:
             target: x86_64-pc-windows-msvc
             bundle: nsis
             file: nsis/*.exe
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            bundle: deb
+            file: deb/*.deb
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env:
@@ -43,12 +47,23 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Install Linux build libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev
       - name: Check native toolchain
         shell: bash
         run: |
           rustup default stable
           rustc -vV | grep -F 'host: ${{ matrix.target }}'
       - run: python -m pip install -r requirements-build.txt
+      - name: Validate optional graph extensions
+        if: runner.os == 'Linux'
+        run: |
+          python -m venv "$RUNNER_TEMP/graph-env"
+          "$RUNNER_TEMP/graph-env/bin/python" -m pip install numpy==2.3.5
+          "$RUNNER_TEMP/graph-env/bin/python" -m unittest discover -s tests -p test_graph_index.py -v
       - run: python -m unittest discover -s tests -v
       - run: python tools/verify_replay.py
       - run: python -B tools/test_identity.py
@@ -64,4 +79,4 @@ jobs:
           name: TraceGraph-${{ matrix.target }}-test
           path: desktop/src-tauri/target/release/bundle/${{ matrix.file }}
           if-no-files-found: error
-          retention-days: 5
+          retention-days: 14

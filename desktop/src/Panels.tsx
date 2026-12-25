@@ -30,7 +30,7 @@ export function Timeline({ view, refCase, seed, t, active, trace, select, restar
   const connected = new Set(trace?.events.map(e => e.id))
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === '/' && !document.querySelector('dialog[open]') && !(e.target instanceof HTMLInputElement)) {
+      if (e.key === '/' && !document.querySelector('dialog[open]') && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement)) {
         e.preventDefault()
         search.current?.focus()
       }
@@ -100,7 +100,7 @@ function Field({ label, value }: {label: string; value: string | number | null})
   return <div className="field"><dt>{label}</dt><dd dir="auto">{value ?? '—'}</dd></div>
 }
 
-export function Inspector({ view, masked, t, refCase, active, trace, seed, select, restart }: PaneProps & { masked: boolean }) {
+export function Inspector({ view, masked, playing, t, refCase, active, trace, seed, select, restart }: PaneProps & { masked: boolean; playing: boolean }) {
   const [evidence, show] = useState<Evidence | null>()
   const [raw, reveal] = useState(false)
   const body = useRef<HTMLDivElement>(null)
@@ -109,11 +109,11 @@ export function Inspector({ view, masked, t, refCase, active, trace, seed, selec
     show(undefined)
     reveal(false)
     if (body.current) body.current.scrollTop = 0
-    if (active) call('evidence', { ...refCase, event_id: active.id })
+    if (active && !playing) call('evidence', { ...refCase, event_id: active.id })
       .then(data => { if (!stale) show(data) })
       .catch(() => { if (!stale) show(null) })
     return () => { stale = true }
-  }, [refCase, active])
+  }, [refCase, active, playing])
   const { Icon, label, tone } = opInfo(active?.op ?? '', t)
   const item = active && view(active)
   const visible = new Map([...(trace?.context || []), ...(trace?.events || [])].map(e => [e.id, e]))
@@ -123,7 +123,7 @@ export function Inspector({ view, masked, t, refCase, active, trace, seed, selec
   return <aside className="inspector">
     <div className="sectionTitle"><FileSearch size={17}/>{t('证据详情', 'Evidence')}
       <div className="flex"/>
-      {active && (evidence === undefined ? <CircleDashed className="spin" size={14} /> :
+      {active && (playing ? <span className="badge">{t('回放中','Playing')}</span> : evidence === undefined ? <CircleDashed className="spin" size={14} /> :
         evidence?.verified ? <span className="verified"><CheckCircle2 size={13}/>{t('原文已核验', 'Verified')}</span> :
           <span className="warning"><AlertTriangle size={13}/>{t('未核验', 'Unverified')}</span>)}
     </div>
@@ -176,7 +176,10 @@ export function Inspector({ view, masked, t, refCase, active, trace, seed, selec
           <h3>{t('原始记录', 'Source record')}</h3>
           <dl>
             <Field label={t('来源摘要', 'Source ID')} value={shortSource ?? null} />
-            <Field label={t('行号', 'Line')} value={evidence.line_no} />
+            <Field label={evidence.coordinate === 'packet' ? t('数据包序号','Packet') :
+              evidence.coordinate === 'record' ? t('记录序号','Record') : t('行号','Line')} value={evidence.line_no} />
+            {!!evidence.offset_us && <Field label={t('时钟校正','Clock offset')} value={evidence.offset_us + ' μs'} />}
+            {evidence.offset != null && <Field label={t('字节偏移','Byte offset')} value={evidence.offset} />}
           </dl>
           {!!evidence.rules.length && <details>
             <summary>{t('规则依据','Rules')}</summary>

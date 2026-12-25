@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, Crosshair, Focus, Maximize2, Minimize2, Minus, Plus, Workflow } from 'lucide-react'
-import { EventRow, Trace, Translate, View, eventTitle, opInfo, relation } from './model'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { AlertTriangle, Crosshair, Focus, Maximize2, Minimize2, Layers, Minus, Plus, Route, Workflow, X } from 'lucide-react'
+import { EventRow, Trace, Translate, View, eventTitle, opInfo, relation, pathBetween } from './model'
+
+import { HostGroups, Playback } from './Playback'
 
 const W = 186, H = 62
 type Point = { x: number; y: number }
@@ -136,12 +138,31 @@ function route(a: Position, b: Position, wide: boolean, side: number) {
 
 type GraphProps = {
   view: View
+  path: string[]; spotlight: (ids: string[]) => void
+  playing: boolean; play: (on: boolean) => void; onStep: (event: EventRow) => void
   trace: Trace; seed: string; active?: string; t: Translate; full: boolean
   select: (e: EventRow) => void; restart: (e: EventRow) => void
   toggle: () => void; expand: () => void
 }
 
-export default function Graph({ view, trace, seed, active, t, select, restart, full, toggle, expand }: GraphProps) {
+export default function Graph({ view, trace, seed, active, t, select, restart, full, toggle, expand, path, spotlight, playing, play, onStep }: GraphProps) {
+  const [grouped, group] = useState(false)
+  const [cursor, position] = useState<number | null>(null)
+  const events = useMemo(() => [...trace.context, ...trace.events].sort((a,b) => a.t-b.t), [trace])
+  const pathTo = useMemo(() => pathBetween(trace, seed, active), [trace, seed, active])
+  const step = useCallback((index: number | null) => {
+    position(index)
+    if (index != null) onStep(events[index])
+  }, [events, onStep])
+  const featured = path.length ? new Set(path) : cursor !== null ? new Set(events.slice(0,cursor+1).map(e=>e.id)) : null
+  const pathEdges = new Set(path.slice(1).map((next,i)=>JSON.stringify([path[i],next])))
+  const pick = (e: EventRow) => { position(null); group(false); select(e) }
+  useEffect(() => {
+    if (path.length) { position(null); group(false); play(false) }
+  }, [path, play])
+  useEffect(() => {
+    if (cursor !== null && events[cursor]?.id !== active) position(null)
+  }, [active, cursor, events])
   const canvas = useRef<HTMLDivElement>(null)
   const drag = useRef<{ from: Point; pan: Transform }>()
   const [size, resize] = useState<Size>({ w: 740, h: 680 })
@@ -155,9 +176,9 @@ export default function Graph({ view, trace, seed, active, t, select, restart, f
       const { width: w, height: h } = entry.contentRect
       if (w && h) resize({ w, h })
     })
-    observer.observe(canvas.current!)
+    if (canvas.current) observer.observe(canvas.current)
     return () => observer.disconnect()
-  }, [])
+  }, [grouped])
   useEffect(() => set(undefined), [graph])
   const move = (ratio: number, px = size.w / 2, py = size.h / 2) => {
     const next = Math.min(2.5, Math.max(.06, scale * ratio))
@@ -173,10 +194,22 @@ export default function Graph({ view, trace, seed, active, t, select, restart, f
       <Workflow size={17} />{t('事件关联图', 'Event graph')}
       <span className="small">{graph.nodes.length} {t('个节点', 'nodes')} · {trace.links.length} {t('条边', 'edges')}</span>
       <div className="flex" />
+      {!grouped && <button className="graphOption" data-action="path" aria-pressed={!!path.length}
+        disabled={!path.length && !pathTo.length}
+        title={path.length ? t('解除路径聚焦','Clear path') : t('选择与起点相连的节点，聚焦有向路径','Pick a connected event to highlight a directed path')}
+        onClick={() => spotlight(path.length ? [] : pathTo)}>
+        {path.length ? <X/> : <Route/>}
+        <span>{path.length ? t('路径','Path') + ' · ' + path.length : t('聚焦路径','Focus path')}</span>
+      </button>}
+      <button data-action="group-view" aria-pressed={grouped} className="graphOption" title={t('按主机和动作折叠','Group by host and action')}
+        onClick={() => { play(false); spotlight([]); position(null); group(!grouped) }}>
+        <Layers/><span>{grouped ? t('展开','Expand') : t('折叠','Group')}</span>
+      </button>
       <button className="icon" title={full ? t('退出全屏', 'Exit focus') : t('专注模式', 'Focus mode')} onClick={toggle}>
         {full ? <Minimize2 /> : <Maximize2 />}
       </button>
     </div>
+    {grouped ? <HostGroups trace={trace} t={t} view={view} seed={seed} active={active} pick={pick}/> : <>
     <div className="canvas" ref={canvas}
       onWheel={e => {
         const r = e.currentTarget.getBoundingClientRect()
@@ -210,7 +243,8 @@ export default function Graph({ view, trace, seed, active, t, select, restart, f
             const horizontal = graph.folded ? start.y === end.y : graph.wide
             const r = route(start, end, horizontal, dual ? (kind === 'actor' ? 14 : -14) : 0)
             const color = 'var(--' + kind + ', var(--muted))'
-            return <g key={i}>
+            const faded = featured && (path.length ? !pathEdges.has(JSON.stringify([a,b])) : !(featured.has(a) && featured.has(b)))
+            return <g key={i} opacity={faded ? .16 : 1}>
               <path d={r.path} fill="none" stroke={color} strokeWidth={active === a || active === b ? 2.5 : 1.75}
                 strokeDasharray={kind === 'actor' ? '5 5' : undefined}
                 markerEnd={['actor', 'version', 'network', 'create'].includes(kind) ? 'url(#' + kind + ')' : undefined} />
@@ -224,10 +258,10 @@ export default function Graph({ view, trace, seed, active, t, select, restart, f
         {graph.nodes.map(({ event: e, x: left, y: top }) => {
           const item = view(e)
           const { Icon, label, tone } = opInfo(e.op, t)
-          return <button className={['node', tone, active === e.id ? 'chosen' : '', context.has(e.id) ? 'context' : ''].join(' ')}
+          return <button className={['node', tone, active === e.id ? 'chosen' : '', featured && !featured.has(e.id) ? 'faded' : '', context.has(e.id) ? 'context' : ''].join(' ')}
             style={{ left: left - W / 2, top: top - H / 2, width: W, height: H }} key={e.id} data-id={item.id}
             title={item.host + '  /  ' + eventTitle(item) + '\n' + t('双击以此事件为起点', 'Double-click to trace from this event')}
-            onClick={() => select(e)} onDoubleClick={() => restart(e)}>
+            onClick={() => pick(e)} onDoubleClick={() => restart(e)}>
             <span className="chip"><Icon /></span>
             <span className="nodeText"><strong>{label}</strong><code dir="auto">{eventTitle(item)}</code></span>
             {seed === e.id && <span className="seed" title={t('查询起点', 'Seed')}><Crosshair size={15} /></span>}
@@ -242,6 +276,7 @@ export default function Graph({ view, trace, seed, active, t, select, restart, f
         <AlertTriangle size={14} />{t('结果已截断，调整限制', 'Truncated. Adjust limits')}{trace.reason && ' · ' + trace.reason}
       </button>}
     </div>
+    <Playback events={events} t={t} playing={playing} play={play} cursor={cursor} step={step}/>
     <div className="graphFoot">
       <span className="key"><i/>{t('规则推导', 'Derived')}</span>
       <span className="key dashed"><i/>{t('可能依赖', 'Candidate')}</span>
@@ -251,5 +286,6 @@ export default function Graph({ view, trace, seed, active, t, select, restart, f
       <button className="icon" title={t('放大', 'Zoom in')} onClick={() => move(1.25)}><Plus /></button>
       <button className="icon" title={t('适应画布', 'Fit graph')} onClick={() => set(undefined)}><Focus /></button>
     </div>
+    </>}
   </section>
 }

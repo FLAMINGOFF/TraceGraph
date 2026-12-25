@@ -16,6 +16,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from .adapters import EPOCH, KINDS, PARSER, InvalidRow, canonical, normalize
+from .formats import audit_record, evtx_records, pcap_records, zeek_header
 
 LINE_LIMIT = 8 * 1024 * 1024
 BATCH = 10_000
@@ -141,7 +142,7 @@ def _check_cancel(cancelled):
         raise ValueError("CANCELLED")
 
 
-def _stage_source(base, kind, path, max_bytes, cancelled):
+def _stage_source(base, kind, path, max_bytes, cancelled, offset_us, uncertainty_us):
     """Copy bytes into a content-addressed vault. Never unpack archives to disk."""
     path = Path(path)
     if kind not in KINDS or path.is_symlink() or not path.is_file():
@@ -172,8 +173,14 @@ def _stage_source(base, kind, path, max_bytes, cancelled):
             raise ValueError("EVIDENCE_CHANGED")
         if not file.exists():
             os.replace(temp, file)
-    return {"source_id": _digest((kind + ":" + sha).encode()), "kind": kind,
-            "sha256": sha, "bytes": size, "gzip": magic[:2] == b"\x1f\x8b"}
+    compressed = magic[:2] == b"\x1f\x8b"
+    coordinate = "packet" if kind == "pcap" else "record" if kind == "evtx" and magic == b"ElfF" else "line"
+    if compressed and coordinate != "line":
+        raise ValueError("UNSUPPORTED_BINARY_COMPRESSION")
+    profile = f":{offset_us}:{uncertainty_us}" if offset_us or uncertainty_us else ""
+    return {"source_id": _digest((kind + ":" + sha + profile).encode()), "kind": kind,
+            "sha256": sha, "bytes": size, "gzip": compressed, "coordinate": coordinate,
+            "offset_us": offset_us, "uncertainty_us": uncertainty_us}
 
 
 def _source_path(base, sha):
@@ -192,23 +199,33 @@ def _strict_object(pairs):
     return result
 
 
-def _parse(line, kind, fallback):
+def _parse(line, kind, fallback, *, payload=None, fields=None, adjustment=(0, 0)):
     try:
-        row = json.loads(line.decode("utf-8"), object_pairs_hook=_strict_object)
-        signature = _digest(canonical(row).encode())
-        return normalize(row, kind, fallback), signature
+        text = line.decode("utf-8") if payload is None else payload
+        text = text.removeprefix("\ufeff")
+        if kind == "auditd" and not text.lstrip().startswith("{"):
+            row = audit_record(text)
+        elif kind == "zeek" and fields is not None:
+            values = text.rstrip("\r\n").split("\t")
+            if len(values) != len(fields):
+                raise InvalidRow("INVALID_ZEEK_ROW")
+            row = dict(zip(fields, values))
+        else:
+            row = json.loads(text, object_pairs_hook=_strict_object)
+        signature = _digest(canonical([row, adjustment] if any(adjustment) else row).encode())
+        return normalize(row, kind, fallback, offset_us=adjustment[0], uncertainty_us=adjustment[1]), signature
     except InvalidRow:
         raise
-    except (ValueError, TypeError, UnicodeError, OverflowError, RecursionError, AttributeError):
+    except (ValueError, TypeError, UnicodeError, OverflowError, RecursionError, AttributeError, KeyError):
         raise InvalidRow("INVALID_RECORD") from None
 
 
-def _insert(conn, source_id, kind, n, offset, line):
+def _insert(conn, source_id, kind, n, offset, line, *, identity, payload=None, fields=None, adjustment=(0, 0)):
     error = event = None
     if len(line) > LINE_LIMIT:
         raise ValueError("LINE_LIMIT")
     try:
-        values, sig = _parse(line, kind, f"@{source_id}:{n}")
+        values, sig = _parse(line, kind, f"@{identity}:{n}", payload=payload, fields=fields, adjustment=adjustment)
         event = values[0]
         if kind == "ecar-bro":
             conn.execute("INSERT OR IGNORE INTO bridges VALUES (?,?,?)", values)
@@ -242,24 +259,67 @@ def _append(conn, base, src, max_bytes, cancelled):
         return
     path = _source_path(base, src["sha256"])
     other = conn.execute("SELECT coalesce(sum(offset),0) FROM sources WHERE source_id<>?", (key,)).fetchone()[0]
+    adjustment = (src.get("offset_us", 0), src.get("uncertainty_us", 0))
+    # The evidence identity remains stable across clock corrections.
+    identity = _digest((kind + ":" + src["sha256"]).encode())
+
+    def checkpoint(complete):
+        conn.execute("UPDATE sources SET next_line=?,offset=?,done=? WHERE source_id=?",
+                     (n, offset, int(complete), key))
+        conn.commit()
+
+    coordinate = src.get("coordinate", "line")
+    if coordinate in ("packet", "record"):
+        if other + src["bytes"] > max_bytes:
+            raise ValueError("SOURCE_BUDGET")
+        reader = evtx_records if coordinate == "record" else pcap_records
+        for seq, (pos, raw, projection) in enumerate(reader(path), 1):
+            if seq % 256 == 1:
+                _check_cancel(cancelled)
+            if seq < n:
+                continue
+            _insert(conn, key, kind, n, pos, raw, identity=identity, payload=projection, adjustment=adjustment)
+            n += 1
+            if seq % BATCH == 0:
+                checkpoint(False)
+        offset = src["bytes"]
+        checkpoint(True)
+        return
+
     with (gzip.open(path, "rb") if src["gzip"] else path.open("rb")) as stream:
-        stream.seek(offset)
+        fields = None
+        if kind == "zeek" and offset:
+            # TSV fields can change in concatenated Zeek logs. Restore the last
+            # header before the checkpoint without re-indexing any rows.
+            while stream.tell() < offset:
+                _check_cancel(cancelled)
+                raw = stream.readline(LINE_LIMIT + 1)
+                if not raw or len(raw) > LINE_LIMIT:
+                    raise ValueError("INVALID_ZEEK_HEADER")
+                if raw.startswith(b"#"):
+                    fields = zeek_header(raw, fields)
+        else:
+            stream.seek(offset)
         while True:
             _check_cancel(cancelled)
             for _ in range(BATCH):
                 line = stream.readline(LINE_LIMIT + 1)
                 if not line:
-                    done = 1
-                    break
+                    checkpoint(True)
+                    return
                 if other + offset + len(line) > max_bytes:
                     raise ValueError("SOURCE_BUDGET")
-                _insert(conn, key, kind, n, offset, line)
+                if len(line) > LINE_LIMIT:
+                    raise ValueError("LINE_LIMIT")
+                if kind == "zeek" and line.startswith(b"#"):
+                    fields = zeek_header(line, fields)
+                    conn.execute("INSERT INTO observations VALUES (?,?,?,?,NULL,'header',NULL)",
+                                 (key, n, offset, _digest(line)))
+                else:
+                    _insert(conn, key, kind, n, offset, line, identity=identity, fields=fields, adjustment=adjustment)
                 n += 1
                 offset += len(line)
-            conn.execute("UPDATE sources SET next_line=?,offset=?,done=? WHERE source_id=?", (n, offset, done, key))
-            conn.commit()
-            if done:
-                break
+            checkpoint(False)
 
 
 def _freeze(conn):
@@ -278,7 +338,7 @@ def _freeze(conn):
     total = conn.execute("SELECT sum(next_line-1) FROM sources").fetchone()[0]
     if rows != total or events != counts["added"]:
         raise ValueError("COUNT_MISMATCH")
-    return {"rows": rows, "added": counts["added"], "duplicates": counts["duplicate"],
+    return {"rows": rows, **({"headers": counts["header"]} if counts["header"] else {}), "added": counts["added"], "duplicates": counts["duplicate"],
             "conflicts": counts["conflict"], "rejected": counts["rejected"],
             "bridges": counts["bridge"], "events": events}
 
@@ -397,8 +457,11 @@ def _build(root, base, info, parent, callback, max_bytes, cancelled):
 
 
 def ingest(root, case_id, sources, *, build_graph, rules="v1", parquet=None,
-           max_bytes=MAX_BYTES, cancelled=None):
+           max_bytes=MAX_BYTES, cancelled=None, offset_us=0, uncertainty_us=0):
     """Append source files to a case. Only a completed snapshot advances HEAD."""
+    if (type(offset_us) is not int or not -(2**63) <= offset_us < 2**63
+            or type(uncertainty_us) is not int or not 0 <= uncertainty_us < 2**63):
+        raise ValueError("INVALID_CLOCK")
     if not sources or type(max_bytes) is not int or max_bytes < 1:
         raise ValueError("INVALID_SOURCE")
     if parquet is None:
@@ -411,20 +474,24 @@ def ingest(root, case_id, sources, *, build_graph, rules="v1", parquet=None,
     try:
         with _writer(base):
             previous = manifest(root, case_id) if (base / "HEAD").exists() else {}
-            known = {s["source_id"]: s for s in previous.get("sources", [])}
+            # A recalibrated copy supersedes the old projection of the same
+            # evidence in the next snapshot. Never mix clock profiles.
+            known = {(s["kind"], s["sha256"]): s for s in previous.get("sources", [])}
             for kind, path in sources:
-                src = _stage_source(base, kind, path, max_bytes, cancelled)
-                known[src["source_id"]] = src
+                src = _stage_source(base, kind, path, max_bytes, cancelled, offset_us, uncertainty_us)
+                known[kind, src["sha256"]] = src
             if sum(s["bytes"] for s in known.values()) > max_bytes:
                 raise ValueError("SOURCE_BUDGET")
-            info = {"case_id": case_id, "sources": [known[k] for k in sorted(known)],
+            ordered = sorted(known.values(), key=lambda item: item["source_id"])
+            info = {"case_id": case_id, "sources": ordered,
                     "parser": PARSER, "rules": rules, "parquet": bool(parquet)}
             sid = info["snapshot_id"] = _digest(canonical(info).encode())
             parent = None
-            if previous and previous["parser"] == PARSER:
-                parent = _snapshot(root, case_id, previous["snapshot_id"]) / "index.sqlite"
-                if _file_hash(parent) != previous["index_sha256"]:
-                    raise ValueError("SNAPSHOT_CHANGED")
+            if previous:
+                verify_index(root, case_id, previous["snapshot_id"])
+                old_sources = {s["source_id"] for s in previous["sources"]}
+                if previous["parser"] == PARSER and old_sources.issubset(s["source_id"] for s in ordered):
+                    parent = _snapshot(root, case_id, previous["snapshot_id"]) / "index.sqlite"
                 for s in previous["sources"]:
                     if _file_hash(_source_path(base, s["sha256"])) != s["sha256"]:
                         raise ValueError("EVIDENCE_CHANGED")
@@ -453,6 +520,7 @@ def evidence_many(root, case_id, snapshot_id, event_ids):
     ids = sorted(set(event_ids))
     records = {}
     by_file = {}
+    profiles = {s["source_id"]: s for s in manifest(root, case_id, snapshot_id)["sources"]}
     bridges = {}
     with closing(open_snapshot(root, case_id, snapshot_id)) as conn:
         for start in range(0, len(ids), 400):
@@ -466,18 +534,34 @@ def evidence_many(root, case_id, snapshot_id, event_ids):
             """, batch):
                 item = {"source_id": row["source_id"], "line_no": row["line_no"],
                         "sha256": row["sha256"], "raw_digest": row["raw_digest"], "verified": False}
+                profile = profiles.get(row["source_id"])
+                if not profile or profile["sha256"] != row["sha256"]:
+                    raise ValueError("SNAPSHOT_CHANGED")
+                item.update(kind=profile["kind"], offset=row["offset"],
+                            coordinate=profile.get("coordinate", "line"),
+                            offset_us=profile.get("offset_us", 0), uncertainty_us=profile.get("uncertainty_us", 0))
                 if row["status"] == "added":
                     item["raw"] = None
                     records[row["event_id"]] = item
                 else:
                     bridges.setdefault(row["event_id"], []).append(item)
-                by_file.setdefault(row["sha256"], []).append((row, item))
+                by_file.setdefault((row["sha256"], item["coordinate"]), []).append((row, item))
     if len(records) != len(ids):
         raise ValueError("NO_EVIDENCE")
-    for digest, pairs in by_file.items():
+    for (digest, coordinate), pairs in by_file.items():
         try:
             path = _source_path(base, digest)
             if _file_hash(path) != digest:
+                continue
+            if coordinate in ("packet", "record"):
+                reader = evtx_records if coordinate == "record" else pcap_records
+                wanted = {item["line_no"]: item for _, item in pairs}
+                for seq, (pos, raw, projection) in enumerate(reader(path), 1):
+                    item = wanted.pop(seq, None)
+                    if item and pos == item["offset"] and _digest(raw) == item["raw_digest"]:
+                        item.update(verified=True, raw=projection)
+                    if not wanted:
+                        break
                 continue
             with (gzip.open(path, "rb") if pairs[0][0]["gzip"] else path.open("rb")) as stream:
                 for row, item in sorted(pairs, key=lambda pair: pair[0]["offset"]):

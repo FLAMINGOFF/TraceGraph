@@ -7,8 +7,9 @@ import re
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 
-PARSER = "tracegraph.sources/2"
-KINDS = {"replay", "ecar", "ecar-bro", "bro"}
+PARSER = "tracegraph.sources/3"
+KINDS = {"replay", "ecar", "ecar-bro", "bro", "evtx", "sysmon", "auditd",
+         "zeek", "suricata", "pcap", "cloudtrail", "azure", "gcp"}
 EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 ZERO_ID = "00000000-0000-0000-0000-000000000000"
 ALIAS = {
@@ -116,10 +117,11 @@ def _op(obj, action, props):
     return "other"
 
 
-def normalize(row: dict, kind: str, fallback: str) -> tuple:
+def normalize(row: dict, kind: str, fallback: str, *, offset_us=0, uncertainty_us=0) -> tuple:
     """Return an events tuple in schema order or an (event_id, bro_id, sensor) bridge."""
     if not isinstance(row, dict):
         raise InvalidRow("EXPECTED_OBJECT")
+    extra = 0
     if kind == "replay":
         host, origin, actor, target = (_text(row.get(k), required=True)
                                        for k in ("host", "id", "actor", "object"))
@@ -128,6 +130,10 @@ def normalize(row: dict, kind: str, fallback: str) -> tuple:
             raise InvalidRow("UNKNOWN_OPERATION")
         t = _int(row.get("t")) * 1_000_000
         meta = {}
+        pid = row.get("pid")
+    elif kind not in ("ecar", "ecar-bro", "bro"):
+        from .formats import normalize_external
+        host, origin, actor, target, op, t, pid, meta, extra = normalize_external(row, kind, fallback)
     else:
         props = row.get("properties", {})
         if not isinstance(props, dict):
@@ -159,15 +165,18 @@ def normalize(row: dict, kind: str, fallback: str) -> tuple:
         if len(times) != 1:
             raise InvalidRow("TIME_CONFLICT" if times else "MISSING_TIME")
         t = times.pop()
-    pid = row.get("pid")
+        pid = row.get("pid")
     if pid in (None, -1, 0, "-1", "0", ""):
         pid = None
     else:
         pid = _int(pid)
-    t += _int(row.get("offset_us", 0))
+    t += _int(row.get("offset_us", 0)) + _int(offset_us)
     spread = _int(row.get("uncertainty_us", 0))
-    lo, hi = t - spread, t + spread
-    if spread < 0 or lo < -62135596800000000 or hi > 253402300799999999:
+    if spread < 0 or _int(uncertainty_us) < 0:
+        raise InvalidRow("INVALID_TIME")
+    spread += uncertainty_us
+    lo, hi = t - spread, t + spread + extra
+    if lo < -62135596800000000 or hi > 253402300799999999:
         raise InvalidRow("INVALID_TIME")
     return (event_id(kind, host, origin), t, lo, hi, host, actor, pid, target, op, origin,
             kind, canonical(meta))

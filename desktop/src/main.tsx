@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, ChevronDown, CircleHelp, Crosshair,
@@ -6,11 +6,14 @@ import {
   Play, RotateCcw, ShieldCheck, SlidersHorizontal, Sun, X,
 } from 'lucide-react'
 import { call } from './bridge'
-import { CaseItem, CaseRef, EventRow, Params, Trace, Translate, abbreviated, defaults, original, privateView } from './model'
-import { Timeline, Inspector } from './Panels'
+import { CaseItem, CaseRef, Clock, EventRow, ExportOptions, Run, Params, Trace, Translate, abbreviated, defaults, original, privateView } from './model'
+import { Timeline } from './Panels'
+import Investigation from './Investigation'
+import { CaseActions } from './Manager'
 import Graph from './Graph'
 import Dialogs, { DialogName } from './Dialogs'
 import './styles.css'
+import './workspace.css'
 
 const demoName = 'Demo-01'
 const getPref = (key: string) => {
@@ -31,7 +34,7 @@ function Brand() {
 }
 
 type Result = { trace: Trace; query: Params; seed: EventRow }
-type Busy = 'open' | 'import' | 'export' | 'query'
+type Busy = 'open' | 'import' | 'export' | 'query' | 'manage'
 function App() {
   const [light, theme] = useState(getPref('theme') === 'light')
   const [english, language] = useState(getPref('language') === 'en')
@@ -43,9 +46,29 @@ function App() {
   const masked = !!refCase && refCase.case_id !== demoName && !revealed
   const aliases = useMemo(() => privateView(), [refCase])
   const view = masked ? aliases : original
-  const [selection, select] = useState<EventRow>()
+  const [playing, play] = useState(false)
+  const [path, spotlight] = useState<string[]>([])
+  const [clock, adjust] = useState<Clock>({})
+  const [selection, setSelection] = useState<EventRow>()
   const [result, display] = useState<Result>()
-  const [dialog, open] = useState<DialogName>()
+  const [dialog, modal] = useState<DialogName>()
+  const open = (name?: DialogName) => { play(false); adjust({}); modal(name) }
+  const [inspection, inspect] = useState(0)
+  const select = (event: EventRow) => {
+    play(false)
+    spotlight(current => current.length && !current.includes(event.id) ? [] : current)
+    setSelection(event)
+    inspect(value => value + 1)
+  }
+  const advance = useCallback((event: EventRow) => {
+    spotlight(current => current.length ? [] : current)
+    setSelection(event)
+  }, [])
+  const showPath = (ids: string[]) => {
+    play(false)
+    spotlight(ids)
+    if (ids.length && (!selection || !ids.includes(selection.id))) setSelection(result?.seed)
+  }
   const [busy, wait] = useState<Busy>()
   const [error, fail] = useState('')
   const [notice, notify] = useState('')
@@ -53,6 +76,7 @@ function App() {
   const t: Translate = (zh, en) => english ? en : zh
   const { trace, query = defaults, seed } = result ?? {}
   const status = {
+    manage: t('正在处理案件','Managing case'),
     open: t('打开案件', 'Opening case'), import: t('导入数据', 'Importing data'),
     query: t('查询关联', 'Tracing'), export: t('导出报告', 'Exporting'),
   }
@@ -97,11 +121,12 @@ function App() {
     if (id !== job.current) return
     const event = data.events.find(e => e.id === start)
     if (!event) throw new Error('SEED_NOT_FOUND')
+    spotlight([])
     display({ trace: data, seed: event, query: params })
     select(event)
   }
 
-  const activate = async (id: number, name?: string, seedId?: string) => {
+  const activate = async (id: number, name?: string, seedId?: string, sid?: string, saved?: Run) => {
     const loaded: CaseItem[] = (await call('cases')).cases
     if (id !== job.current) return
     if (!loaded.length && !name) {
@@ -111,10 +136,21 @@ function App() {
     }
     const selected = name ? loaded.find(c => c.case_id === name) : loaded[0]
     if (!selected) throw new Error('CASE_NOT_FOUND')
-    const ref = {case_id: selected.case_id, snapshot_id: selected.snapshot_id}
+    const ref = {case_id: selected.case_id, snapshot_id: sid || selected.snapshot_id}
     showCases(loaded); setCase(selected); setRef(ref); reveal(false)
-    display(undefined); select(undefined); focus(false)
-    if (!selected.count) return
+    display(undefined); setSelection(undefined); focus(false); spotlight([])
+    if (saved) {
+      const data: Trace = await call('rerun', { ...ref, run_id: saved.run_id })
+      if (id !== job.current) return
+      if (saved.run_id !== data.run_id) throw new Error('SNAPSHOT_CHANGED')
+      const event = data.events.find(e => e.id === saved.seed)
+      if (!event) throw new Error('SEED_NOT_FOUND')
+      const { max_events=300, max_hops=6, strict=false, direction='backward', start, end } = saved
+      display({ trace: data, seed: event, query: { max_events, max_hops, strict, direction, start, end } })
+      select(event)
+      notify(t('已核验历史查询，结果摘要一致。','Historical run verified. Result digest matches.'))
+      return
+    }
     let start = seedId || ''
     if (!start) {
       const search = await call('search', { ...ref, offset: 0, limit: 1 })
@@ -129,8 +165,20 @@ function App() {
     if (id === job.current) await activate(id, res.case_id, res.seed)
   })
   const loadCase = (name?: string) => run('open', id => activate(id, name))
-  const add = (case_id: string, kind: string) => run('import', async id => {
-    const res = await call('import', { case_id, kind })
+  const reopen: CaseActions['reopen'] = (name, sid, saved, event) => run('open', id => activate(id,name,event,sid,saved))
+  const managed: CaseActions['managed'] = (method, params) => run('manage', async id => {
+    const res = await call(method,params)
+    if (id !== job.current || res.cancelled) return
+    if (method === 'remove') {
+      setCase(undefined); setRef(undefined); setSelection(undefined); display(undefined)
+      await activate(id)
+    }
+    if (method === 'restore') await activate(id,params.case_id as string)
+    if (id === job.current) notify(method === 'seal' ? t('加密备份已保存。','Encrypted archive saved.') :
+      method === 'restore' ? t('案件已恢复。','Case restored.') : t('已删除案件的本地副本。','Managed copies deleted.'))
+  })
+  const add = (case_id: string, kind: string, clock: Clock) => run('import', async id => {
+    const res = await call('import', { case_id, kind, ...clock })
     if (id !== job.current || res.cancelled) return
     const c = res.counts
     await activate(id, res.case_id)
@@ -139,9 +187,9 @@ function App() {
       + ' · ' + c.rejected + t(' 条拒收', ' rejected') + ' · ' + c.conflicts + t(' 条冲突', ' conflicts'))
   })
 
-  const exportBundle = () => run('export', async id => {
+  const exportBundle = (options: ExportOptions) => run('export', async id => {
     if (!refCase || !trace) return
-    const res = await call('export', { ...refCase, run_id: trace.run_id })
+    const res = await call('export', { ...refCase, run_id: trace.run_id, ...options })
     if (id === job.current && res.ok) notify(t('已导出脱敏报告', 'Redacted report exported'))
   })
   const rerun = () => run('query', async id => {
@@ -164,6 +212,9 @@ function App() {
   const issues = trace?.issues.map(item => item.split(':')[0]) ?? []
   const resetTime = query.start != null || query.end != null
   const errText: Record<string,string> = {
+    ARCHIVE_INVALID: t('请核对密码、案件 ID 和归档完整性。','Check the password, original ID and archive integrity.'),
+    EXPORT_EXISTS: t('目标目录内已有报告，请选择其他目录。','Report already exists. Choose another folder.'),
+    EVIDENCE_CHANGED: t('证据已变化，已阻止此次操作。','Evidence changed. Operation stopped.'),
     OUTSIDE_WINDOW: t('查询窗口不包含起点，请调整时间。', 'Adjust the time window to include the seed.'),
     ENGINE_UNAVAILABLE: t('引擎不可用，请检查本地运行环境。', 'Check your local engine and try again.'),
     SNAPSHOT_CHANGED: t('案件已有新快照，请重新打开。', 'The snapshot has changed. Reopen the case.'),
@@ -175,11 +226,12 @@ function App() {
       <button className="caseButton" data-action="cases" onClick={() => open('cases')} title={t('切换案件', 'Switch cases')}>
         <FolderOpen/><strong>{current?.case_id || t('本地案件','Local cases')}</strong>
         {current?.case_id === demoName && <span className="badge">{t('合成演示','Synthetic')}</span>}
+        {refCase && current && refCase.snapshot_id !== current.snapshot_id && <span className="warning">{t('历史快照','History')}</span>}
         <ChevronDown/>
       </button>
       <div className="flex" />
       {refCase && refCase.case_id !== demoName && <button className="language" data-action="privacy"
-        aria-pressed={revealed} onClick={() => reveal(!revealed)}>
+        aria-pressed={revealed} onClick={() => {play(false);reveal(!revealed)}}>
         {masked ? <Eye/> : <EyeOff/>}
         {masked ? t('本地显示原值', 'Reveal locally') : t('恢复脱敏', 'Mask values')}
       </button>}
@@ -195,7 +247,7 @@ function App() {
     </header>
     <nav>
       <div className="origin"><Crosshair size={16}/><span>{t('查询起点','Seed')}</span>
-        <button title={seed && view(seed).id} className="mono" disabled={!seed} onClick={() => select(seed)}>{seed ? abbreviated(view(seed).origin_id) : '—'}</button>
+        <button title={seed && view(seed).id} className="mono" disabled={!seed} onClick={() => seed && select(seed)}>{seed ? abbreviated(view(seed).origin_id) : '—'}</button>
       </div>
       <span className="divider"/>
       <div className="segment">
@@ -218,7 +270,8 @@ function App() {
     <div className="workspace">
       {refCase && !full && <Timeline view={view} key={JSON.stringify([refCase, masked])} refCase={refCase} active={selection} seed={seed?.id} trace={trace}
         t={t} restart={restart} select={select}/>}
-      {trace && seed ? <Graph view={view} trace={trace} seed={seed.id} active={selection?.id} t={t} full={full}
+      {trace && seed ? <Graph key={trace.run_id} path={path} spotlight={showPath}
+        playing={playing} play={play} onStep={advance} view={view} trace={trace} seed={seed.id} active={selection?.id} t={t} full={full}
         select={select} restart={restart} toggle={() => focus(!full)} expand={() => open('limits')} /> :
         <div className="placeholder">
           {!busy && <>
@@ -228,8 +281,11 @@ function App() {
             <button className="outline" onClick={showDemo}><Play/>{t('打开合成演示','Open demo')}</button>
           </>}
         </div>}
-      {refCase && !full && <Inspector view={view} masked={masked} key={JSON.stringify([refCase,selection?.id,masked])} refCase={refCase} active={selection}
-        t={t} trace={trace} seed={seed?.id} select={select} restart={restart}/>}
+      {refCase && !full && <Investigation key={JSON.stringify([refCase,trace?.run_id,masked,english])}
+        refCase={refCase} cases={cases} active={selection} inspection={inspection} t={t} seed={seed} trace={trace} view={view}
+        select={select} restart={restart} masked={masked} playing={playing} path={path} spotlight={showPath}
+        openEvent={(name,sid,event)=>reopen(name,sid,undefined,event)}
+        correction={values => {play(false);adjust(values);modal('import')}}/>}
     </div>
     <footer>
       <span className="connectedStatus"><HardDrive/>{t('本地离线','Local only')}</span>
@@ -248,8 +304,8 @@ function App() {
       </button>}
       <span className="footHint"><ShieldCheck/>{t('关联不代表内容来源已证实','A link does not prove content origin')}</span>
     </footer>
-    {dialog && <Dialogs name={dialog} cases={cases} current={current} t={t} query={query} truncated={!!trace?.continuation}
-      close={() => open(undefined)} apply={params => submit(params)} openCase={loadCase} demo={showDemo} add={add} confirmExport={exportBundle}/>}
+    {dialog && <Dialogs name={dialog} cases={cases} current={refCase} path={path} clock={clock} t={t} query={query} truncated={!!trace?.continuation}
+      close={() => open(undefined)} apply={params => submit(params)} reopen={reopen} managed={managed} demo={showDemo} add={add} confirmExport={exportBundle}/>}
     {busy && <div className="veil">
       <div className="busy" role="status"><Loader2 className="spin"/>{status[busy]}…
         {(busy === 'import' || busy === 'query') && <button onClick={cancel}>{t('取消','Cancel')}</button>}

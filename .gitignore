@@ -39,3 +39,12 @@ build/
 *.spec
 *.pyz
 /desktop/.vite/
+*.tgcase
+*.p12
+*.pfx
+*.csr
+*.key
+*.pem
+*.dmg
+*.exe
+*.deb

@@ -39,6 +39,7 @@ export type Trace = {
 }
 export type Evidence = {
   verified: boolean
+  coordinate?: string; offset?: number; offset_us?: number
   line_no: number
   source_id: string
   raw: string
@@ -60,6 +61,16 @@ export const time = (us: number) => utc(us).slice(11, 23) || String(us)
 
 export function opInfo(op: string, t: Translate) {
   const ops: Record<string, [typeof FileInput, string, string]> = {
+    process: [Waypoints, t('进程活动','Process'), 'purple'],
+    activity: [CircleDot, t('系统活动','Activity'), 'blue'],
+    auth: [Waypoints, t('身份验证','Auth'), 'orange'],
+    file: [FileInput, t('文件活动','File'), 'blue'],
+    dns: [Network, t('域名解析','DNS'), 'purple'],
+    cloud: [Network, t('云端活动','Cloud'), 'blue'],
+    audit: [FileInput, t('审计记录','Audit'), 'blue'],
+    packet: [Cable, t('网络数据包','Packet'), 'purple'],
+    alert: [Radio, t('告警','Alert'), 'orange'],
+    other: [CircleDot, t('其他观测', 'Observation'), 'blue'],
     read: [FileInput, t('读取文件', 'File read'), 'blue'],
     replace: [FileOutput, t('完整写入', 'Full write'), 'green'],
     partial: [FilePen, t('局部写入', 'Partial write'), 'orange'],
@@ -106,4 +117,53 @@ export function privateView(): View {
       actor: row.actor ? alias('P', row.host, row.actor) : null,
       object: row.object ? alias(row.op === 'create' ? 'P' : 'O', row.host, row.object) : null }
   }
+}
+
+export type Clock = { offset_us?: number; uncertainty_us?: number }
+export type ExportOptions = { event_ids?: string[]; formats: string[]; privacy: 'standard' | 'minimal' }
+export type Snapshot = { snapshot_id: string; created: number; count: number; source_count: number; current: boolean }
+export type Run = Partial<Params> & { snapshot_id: string; run_id: string; created: number; seed: string }
+export type Finding = { event_id: string; title: string; level: string; rule_id: string; techniques: string[] }
+export type Scan = { findings: Finding[]; scanned: number; next_offset: number | null }
+export type Analysis = {
+  findings: Finding[]
+  ranking: { event_id: string; score: number; reasons: string[]; gnn_score: number | null }[]
+  paths: { event_ids: string[]; relations: string[]; score: number; candidates: number }[]
+  groups: { id: string; op: string; event_ids: string[] }[]
+  edge_scores: { src: string; dst: string; kind: string; score: number; reasons: string[] }[]
+  calibration: { offset_us: number; uncertainty_us: number; count: number } | null
+  truncated: boolean; model: string | null
+}
+
+export function codeOf(err: unknown) {
+  const content = err instanceof Error ? err.message : String(err)
+  return /^[A-Z_0-9]{1,64}$/.test(content) ? content : 'REQUEST_FAILED'
+}
+
+// Restrict the report/spotlight to one directed path. Never connect two
+// unrelated branches through a shared child, even when they share a host.
+export function pathBetween(trace: Trace, seed: string, target?: string) {
+  if (!target || seed === target) return []
+  const route = (start: string, end: string) => {
+    const next = new Map<string, string[]>()
+    for (const [a,b] of trace.links) {
+      if (!next.has(a)) next.set(a, [])
+      next.get(a)!.push(b)
+    }
+    const queue = [start]
+    const prev = new Map<string, string>()
+    for (const id of queue) for (const child of next.get(id) || []) {
+      if (child === start || prev.has(child)) continue
+      prev.set(child, id)
+      if (child === end) {
+        const path = [end]
+        while (path[0] !== start) path.unshift(prev.get(path[0])!)
+        return path
+      }
+      queue.push(child)
+    }
+    return []
+  }
+  const path = route(seed, target)
+  return path.length ? path : route(target, seed)
 }

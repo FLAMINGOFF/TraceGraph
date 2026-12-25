@@ -1,3 +1,8 @@
-# Optional columnar snapshot persistence and independent reconciliation
+# Desktop features. The small replay API remains standard-library only.
 pyarrow==25.0.1
 duckdb==1.4.4
+evtx==0.19.0
+PyYAML==6.0.3
+PyNaCl==1.6.2
+reportlab==4.4.10
+python-docx==1.2.0

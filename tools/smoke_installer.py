@@ -32,13 +32,25 @@ def install(folder: Path, tmp: Path) -> tuple[Path, Path, Path]:
         installer, = folder.glob("*.exe")
         subprocess.run([str(installer), "/S", "/D=" + str(dest)], check=True, timeout=120)
         return dest / "tracegraph.exe", dest / "tracegraph-engine.exe", installer
-    raise RuntimeError("Expected macOS or Windows")
+    if sys.platform == "linux":
+        package, = folder.glob("*.deb")
+        subprocess.run(["dpkg-deb", "-x", str(package), str(dest)], check=True)
+        bins = dest / "usr" / "bin"
+        return bins / "tracegraph", bins / "tracegraph-engine", package
+    raise RuntimeError("Unexpected runner platform")
 
 
 def launch(app: Path, root: Path, after=0):
     """A fresh query file requires renderer -> Rust -> engine -> local SQLite."""
     folder = root / "Demo-01" / "runs"
-    process = subprocess.Popen([str(app)], cwd=app.parent)
+    env = {k:v for k,v in os.environ.items() if not k.upper().startswith("PYTHON") and
+           k not in ("VIRTUAL_ENV", "TRACEGRAPH_MODEL")}
+    if sys.platform != "linux":
+        # Run with bundled components only. Do not depend on setup-python.
+        env["PATH"] = str(app.parent)
+        if sys.platform == "win32":
+            env["PATH"] += os.pathsep + os.path.join(os.environ["SystemRoot"],"System32")
+    process = subprocess.Popen([str(app)], cwd=app.parent, env=env)
     try:
         finish = time.monotonic() + 90
         while time.monotonic() < finish:
@@ -69,7 +81,8 @@ def main():
         raise SystemExit("This installation test is for the repository's disposable CI runners only.")
     tmp = Path(os.environ["RUNNER_TEMP"])
     data = (Path.home() / "Library" / "Application Support" if sys.platform == "darwin"
-            else Path(os.environ["APPDATA"]))
+            else Path(os.environ.get("XDG_DATA_HOME", Path.home()/".local"/"share"))
+            if sys.platform == "linux" else Path(os.environ["APPDATA"]))
     root = data / "dev.flamingoff.tracegraph" / "cases"
     if root.exists():
         raise RuntimeError("Expected a clean test runner")

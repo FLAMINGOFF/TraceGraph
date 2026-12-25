@@ -5,11 +5,6 @@ on:
     branches: [main]
     types: [completed]
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/install.yml'
-      - 'tools/smoke_installer.py'
 
 permissions:
   contents: read
@@ -33,6 +28,8 @@ jobs:
             target: aarch64-apple-darwin
           - os: windows-2022
             target: x86_64-pc-windows-msvc
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
     steps:
       - name: Select the native package from a trusted main build
         id: source
@@ -43,7 +40,7 @@ jobs:
           script: |
             const trigger = context.payload.workflow_run
             const owner = context.payload.repository.full_name
-            // Only manual and check-only pushes may select an earlier installer.
+            // Only manual runs may select an earlier installer.
             const builds = trigger ? [trigger] : (await github.rest.actions.listWorkflowRuns({
               ...context.repo, workflow_id: 'desktop.yml', branch: 'main', event: 'push', per_page: 10
             })).data.workflow_runs
@@ -71,7 +68,19 @@ jobs:
           run-id: ${{ steps.source.outputs.result }}
           name: TraceGraph-${{ matrix.target }}-test
           path: installer
+      - name: Prepare a clean Linux desktop
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-0 libgtk-3-0t64 xvfb xauth dbus-x11
       - name: Install, launch twice and compare the saved query
+        if: runner.os != 'Linux'
         env:
           TG_RUNNER_TYPE: ${{ runner.environment }}
         run: python tools/smoke_installer.py installer
+      - name: Check Linux desktop under virtual display
+        if: runner.os == 'Linux'
+        env:
+          TG_RUNNER_TYPE: ${{ runner.environment }}
+          WEBKIT_DISABLE_DMABUF_RENDERER: '1'
+        run: dbus-run-session -- xvfb-run -a python tools/smoke_installer.py installer

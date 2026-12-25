@@ -14,7 +14,8 @@ from . import service
 from .adapters import KINDS
 
 METHODS = ('cases', 'demo', 'import', 'trace', 'search', 'evidence', 'export', 'rerun',
-           'continue', 'manifest', 'reconcile')
+           'continue', 'manifest', 'reconcile', 'snapshots', 'diff', 'audit', 'transfer',
+           'attest', 'seal', 'restore', 'remove', 'scan', 'analyze', 'compare', 'ask')
 
 
 def error_code(exc):
@@ -62,7 +63,7 @@ def serve(root, source, sink):
                 if method == "cancel":
                     with lock:
                         for idx, (m, stop) in active.items():
-                            if m in ('trace', 'import', 'search', 'rerun', 'continue') and idx == params.get('target', idx):
+                            if m not in ('remove', 'transfer') and idx == params.get('target', idx):
                                 stop.set()
                     send(req_id, result={'cancelled': True})
                 elif method in METHODS:
@@ -99,6 +100,8 @@ def cli(argv):
             cmd.add_argument('--source', action='append', nargs=2, metavar=('FORMAT','PATH'),
                              help='repeatable: '+', '.join(sorted(KINDS)), required=True)
             cmd.add_argument('--sqlite-only', action='store_true')
+            cmd.add_argument('--offset-us', type=int, default=0, help='signed clock correction')
+            cmd.add_argument('--uncertainty-us', type=int, default=0, help='nonnegative time radius')
             continue
         cmd.add_argument('--snapshot', dest='snapshot_id')
         if name == 'search':
@@ -117,10 +120,36 @@ def cli(argv):
         if name in ('trace','continue'):
             for arg in ('max-hops','max-events','max-edges'):
                 cmd.add_argument('--'+arg, type=int)
-        if name in ('rerun', 'continue', 'export'):
+        if name in ('rerun', 'continue', 'export', 'analyze','ask','compare'):
             cmd.add_argument('--run', dest='run_id', required=True)
-        if name == 'export':
+        if name in ('export', 'seal'):
             cmd.add_argument('--to', dest='path', required=True, type=Path)
+        if name == 'export':
+            cmd.add_argument('--event', dest='event_ids', action='append')
+            cmd.add_argument('--format', dest='formats', action='append', choices=['html','pdf','docx'])
+            cmd.add_argument('--privacy', choices=['standard','minimal'], default='standard')
+        if name == 'restore':
+            cmd.add_argument('--from', dest='path', type=Path, required=True)
+        if name == 'remove':
+            cmd.add_argument('--confirm', required=True, help='repeat case ID; --snapshot also required')
+        if name == 'transfer':
+            cmd.add_argument('--custodian', required=True, help='non-identifying custodian code')
+        if name == 'diff':
+            cmd.add_argument('--other-snapshot', dest='other_snapshot_id', required=True)
+        if name == 'compare':
+            cmd.add_argument('--other-case', dest='other_case_id', required=True)
+        if name in ('scan', 'analyze'):
+            cmd.add_argument('--rules', type=Path, help='local Sigma YAML file')
+        if name == 'scan':
+            cmd.add_argument('--offset', type=int, default=0)
+            cmd.add_argument('--limit', type=int, default=1000)
+        if name == 'analyze':
+            cmd.add_argument('--gnn', action='store_true')
+            cmd.add_argument('--anchors', type=Path, help='JSON clock reference pairs')
+        if name == 'ask':
+            cmd.add_argument('--question', required=True)
+            cmd.add_argument('--language', choices=['en','zh'], default='zh')
+            cmd.add_argument('--model', action='store_true', help='allow topic selection via local model')
     try:
         args = vars(parser.parse_args(argv))
         method = args.pop('method')
@@ -131,6 +160,18 @@ def cli(argv):
             args['sources'] = [(kind, Path(path)) for kind, path in args.pop('source')]
             if args.pop('sqlite_only'):
                 args['parquet'] = False
+        if method in ('seal','restore'):
+            from getpass import getpass
+            args['password'] = getpass('Archive passphrase: ')
+            if method=='seal' and getpass('Repeat passphrase: ') != args['password']:
+                raise ValueError('PASSWORD_MISMATCH')
+        for field in ('rules','anchors'):
+            path = args.get(field)
+            if path:
+                if not path.is_file() or path.stat().st_size > 256*1024:
+                    raise ValueError('INVALID_SOURCE')
+                data = path.read_text('utf-8')
+                args[field] = json.loads(data) if field=='anchors' else data
         result = service.dispatch(root, method, {k:v for k,v in args.items() if v is not None})
         if method == 'evidence' and not args['show_raw']:
             result.pop('raw', None)

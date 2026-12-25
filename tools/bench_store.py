@@ -5,6 +5,7 @@ import json
 import math
 import platform
 import sys
+import subprocess
 import tempfile
 from collections import Counter
 from contextlib import closing
@@ -33,7 +34,42 @@ def synthetic(n):
                 op="replace" if sparse or not tick % 10 else "read")
 
 
-def benchmark(folder, size, parquet):
+def roundtrip(folder, seeds, expected, binary=None):
+    """Same data, including database open, run persistence, audit and pipe framing."""
+    command = [str(binary)] if binary else [sys.executable, "-m", "tracegraph"]
+    times = []
+    with subprocess.Popen([*command,"ipc","--root",str(folder)], cwd=Path(__file__).resolve().parents[1],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as engine:
+        try:
+            for rep in range(4):
+                for i,seed in enumerate(seeds):
+                    t = seed["t"]*1_000_000
+                    before = perf_counter()
+                    params = dict(case_id="Benchmark", seed=seed["id"], start=t-900_000_000,
+                                  end=t+900_000_000, direction="forward" if i%2 else "backward",
+                                  max_hops=6,max_events=300,max_edges=600)
+                    frame = dict(protocol=1,request_id=rep*100+i,method="trace",params=params)
+                    engine.stdin.write(json.dumps(frame).encode()+b"\n")
+                    engine.stdin.flush()
+                    reply = json.loads(engine.stdout.readline())
+                    elapsed = (perf_counter()-before)*1000
+                    if rep:
+                        times.append(elapsed)
+                    assert reply["request_id"]==frame["request_id"] and "result" in reply
+                    response = reply["result"]
+                    for key in ("snapshot_id","run_id","continuation"):
+                        response.pop(key)
+                    if hashlib.sha256(store.canonical(response).encode()).digest() != expected[i]:
+                        raise ValueError("IPC_DIVERGENCE")
+        finally:
+            engine.stdin.close()
+            engine.wait(timeout=30)
+    return dict(samples=len(times),p95_ms=round(sorted(times)[284],3),
+                median_ms=round(median(times),3),over_2s=sum(t>2000 for t in times),
+                engine="frozen" if binary else "python")
+
+
+def benchmark(folder, size, parquet, ipc=False, engine=None):
     path = folder / "synthetic.jsonl"
     with path.open("w", encoding="utf-8", newline="\n") as out:
         for n in range(size):
@@ -87,7 +123,8 @@ def benchmark(folder, size, parquet):
         confirmed = store.scan_parquet(folder, "Benchmark") == m["operations"]
         if not confirmed:
             raise RuntimeError("columnar reconciliation mismatch")
-    return dict(python=platform.python_version(), system=platform.system(), machine=platform.machine(),
+    wire = roundtrip(folder, seeds, reference, engine) if ipc else None
+    return dict(ipc=wire, python=platform.python_version(), system=platform.system(), machine=platform.machine(),
                 input_bytes=path.stat().st_size, sha256=m["sources"][0]["sha256"],
                 parser=m["parser"], rules=m["rules"], events=size, edges=edges,
                 build_s=round(build_s, 3), index_bytes=index.stat().st_size,
@@ -104,8 +141,10 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--size", type=int, default=100_000)
     p.add_argument("--parquet", action="store_true", help="Requires PyArrow and DuckDB")
+    p.add_argument("--ipc", action="store_true", help="also verify 300 warm IPC queries")
+    p.add_argument("--engine", type=Path, help="packaged engine for --ipc")
     args = p.parse_args()
     if not 128 <= args.size <= 1_000_000:
         p.error("Choose 128 to 1000000 events")
     with tempfile.TemporaryDirectory(prefix="tracegraph-bench-") as tmp:
-        print(json.dumps(benchmark(Path(tmp), args.size, args.parquet), indent=2))
+        print(json.dumps(benchmark(Path(tmp), args.size, args.parquet, args.ipc, args.engine), indent=2))

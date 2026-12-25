@@ -9,7 +9,7 @@ from pathlib import Path
 import sqlite3
 import tempfile
 
-from . import demo, graph, store
+from . import cases, demo, graph, store, vault
 from .adapters import canonical
 
 QUERY_KEYS = ("seed", "start", "end", "direction", "strict", "max_hops", "max_events", "max_edges")
@@ -42,7 +42,7 @@ def _search(db, text='', offset=0, limit=100):
     statement = " FROM events"
     bind = ()
     if text:
-        names = ["id", "host", "actor", "object", "op", "origin_id", "pid"]
+        names = ["id", "host", "actor", "object", "op", "origin_id", "pid", "meta"]
         statement += " WHERE " + " OR ".join(f"instr(lower({k}),lower(?))>0" for k in names)
         bind = (text,) * len(names)
     total = db.execute("SELECT count(*)" + statement, bind).fetchone()[0]
@@ -75,66 +75,41 @@ def _run(root, case, sid, run_id):
     return record
 
 
-def _report(root, folder, record, trace):
-    """The public export has no literal user-supplied strings. Reopen by run_id locally."""
-    case, sid = record["case_id"], record["snapshot_id"]
-    folder = Path(folder)
-    if not folder.is_dir() or folder.is_symlink() or folder.resolve().is_relative_to(root.resolve()):
-        raise ValueError("INVALID_EXPORT_LOCATION")
-    entries = trace['events'] + trace['context']
-    context = {e['id'] for e in trace['context']}
-    evidence = store.evidence_many(root, case, sid, [e['id'] for e in entries])
-    if not all(row["verified"] for row in evidence.values()):
-        raise ValueError("EVIDENCE_CHANGED")
-    run_id = digest(record)
-    def alias(space, value):
-        if value is None:
-            return None
-        return space + "-" + digest([sid, space, value])[:12]
-
-    # Ordinals remain readable. The local run file resolves aliases on replay.
-    index = []
-    for e in entries:
-        ev = evidence[e["id"]]
-        index.append(dict(event=alias("E", e["id"]), host=alias("H", e["host"]),
-                          actor=alias("P", [e['host'], e['actor']]) if e['actor'] else None,
-                          object=alias("F", [e['host'], e['object']]) if e['object'] else None,
-                          operation=e["op"], t_us=e["t"], source=alias("S", ev["source_id"]),
-                          line=ev["line_no"], line_digest=ev["raw_digest"],
-                          bridge_count=len(ev.get("bridges", [])), context=e["id"] in context))
-    links = [[alias("E", a), alias("E", b), k] for a, b, k in trace["links"]]
-    exported = {**record["query"], "seed": alias("E", record["query"]["seed"])}
-    summary = dict(run_id=run_id, snapshot_id=sid, parser=record["parser"],
-                   rules=graph.RULESET, rule_ids={k:graph.RULES[k] for _, _, k in links}, query=exported,
-                   result_digest=record['result_digest'], links=links,
-                   issues=[(p.split(':',1)[0], alias("E", p.split(':',1)[1])) for p in trace["issues"]],
-                   boundary_count=len(trace["boundaries"]), truncated=trace["truncated"], reason=trace["reason"])
-    report = [
-        "# TraceGraph 调查摘要", "", f"本地复核编号 {run_id}", "",
-        f"本次查询包含 {len(trace['events'])} 条事件、{len(trace['context'])} 条窗口外上下文和 {len(links)} 条关系。",
-        f"候选关系 {sum(k == 'actor' for a,b,k in links)} 条。未判定项 {len(trace['issues'])} 条。"
-        f"跨越时间边界的记录 {len(trace['boundaries'])} 条。",
-        "查询因达到预算而截断。" if trace["truncated"] else "在本次查询预算内未发生截断。",
-        "", "进程内先后顺序只支持可能依赖。图中路径不能单独证明数据内容发生转移。",
-        "报告保留微秒级时间、行号和摘要供复核。对外分享前请检查是否仍有可识别信息。",
-        "", "| 来源 | 目标 | 关系 |", "| --- | --- | --- |",
-    ]
-    report.extend(f"| {a} | {b} | {k} |" for a, b, k in links)
-    data = {"report.md":"\n".join(report)+"\n", "evidence.json":canonical(index), "query.json":canonical(summary)}
-    data['checksums.json'] = canonical({k: sha256(v.encode()).hexdigest() for k, v in data.items()})
-    with tempfile.TemporaryDirectory(dir=folder) as tmp:
-        inner = Path(tmp) / "report"
-        inner.mkdir()
-        for name, text in data.items():
-            (inner / name).write_bytes(text.encode())
-        dest = folder / ("TraceGraph-" + run_id[:12])
-        if dest.exists():
-            raise ValueError("EXPORT_EXISTS")
-        inner.rename(dest)
-    return {"ok":True, "folder":dest.name}
-
-
 def dispatch(root, method, params, cancelled=lambda: False):
+    root = Path(root)
+    if not isinstance(params, dict):
+        raise ValueError('INVALID_PARAMETERS')
+    case = demo.CASE if method == 'demo' else params.get('case_id')
+    other = params.get('other_case_id') if method == 'compare' else None
+    with cases.access(case, other):
+        store._check_cancel(cancelled)
+        try:
+            result = _dispatch(root, method, params, cancelled)
+        except sqlite3.OperationalError:
+            store._check_cancel(cancelled)
+            raise
+        if method in ('demo','import','trace','continue','rerun','evidence','export','analyze',
+                      'ask','compare','diff','restore','seal','scan','transfer','attest'):
+            sid = result.get('snapshot_id') or params.get('snapshot_id') or store.current(root, case)
+            run_id = result.get('run_id')
+            if not run_id and method in ('export','ask','analyze','compare'):
+                run_id = params.get('run_id')
+            detail = ''
+            if method == 'transfer':
+                detail = params['custodian']
+            elif method == 'evidence':
+                detail = result['raw_digest']
+            elif method == 'diff':
+                detail = params['other_snapshot_id']
+            elif method == 'compare':
+                detail = result['other_snapshot_id']
+            elif method in ('analyze','scan') and params.get('rules'):
+                detail = digest(params['rules'])
+            cases.record(root, case, method, sid, run_id, detail)
+        return result
+
+
+def _dispatch(root, method, params, cancelled):
     root = Path(root)
     if not isinstance(params, dict):
         raise ValueError("INVALID_PARAMETERS")
@@ -145,14 +120,38 @@ def dispatch(root, method, params, cancelled=lambda: False):
         return demo.create(root)
     case = params.get("case_id")
     store._case(root, case)
+    if method == "restore":
+        if case.lower() == demo.CASE.lower():
+            raise ValueError('DEMO_READ_ONLY')
+        return vault.restore(root, case, params, cancelled)
+    if method == "remove":
+        return cases.remove(root, case, params)
     if method == "import":
         if case.lower() == demo.CASE.lower():
             raise ValueError('DEMO_READ_ONLY')
         sources = params.get('sources') or [(params['kind'], Path(params['path']))]
         return store.ingest(root, case, sources, build_graph=graph.build_graph, rules=graph.RULESET,
-                            parquet=params.get("parquet"), cancelled=cancelled)
+                            parquet=params.get("parquet"), cancelled=cancelled,
+                            **{k: params[k] for k in ('offset_us', 'uncertainty_us') if k in params})
     sid = params.get("snapshot_id") or store.current(root, case)
     info = store.manifest(root, case, sid)
+    if method == 'snapshots':
+        return cases.history(root, case)
+    if method == 'diff':
+        return cases.diff(root, case, sid, params['other_snapshot_id'], cancelled)
+    if method == 'audit':
+        return cases.audit(root, case)
+    if method == 'transfer':
+        label = params.get('custodian')
+        if not isinstance(label, str) or not store.CASE.fullmatch(label):
+            raise ValueError("INVALID_CUSTODIAN")
+        return cases.verify(root, case, cancelled)
+    if method == 'attest':
+        return cases.verify(root, case, cancelled)
+    if method == 'seal':
+        if case.lower() == demo.CASE.lower():
+            raise ValueError('DEMO_READ_ONLY')
+        return vault.seal(root, case, sid, params, cancelled)
     if info["rules"] != graph.RULESET:
         raise ValueError('RULESET_CHANGED')
     if method in ("rerun", "export", "continue", "reconcile"):
@@ -166,6 +165,10 @@ def dispatch(root, method, params, cancelled=lambda: False):
         db.set_progress_handler(lambda: int(cancelled()), 2000)
         if cancelled():
             raise ValueError('CANCELLED')
+        if method == 'scan':
+            from .analytics import scan
+            return scan(db, rules=params.get("rules"), offset=params.get("offset",0),
+                        limit=params.get("limit",1000))
         if method == "search":
             return _search(db, **{k: params[k] for k in ('text','offset','limit') if k in params})
         if method == "evidence":
@@ -175,7 +178,7 @@ def dispatch(root, method, params, cancelled=lambda: False):
                 "SELECT DISTINCT rule FROM edges WHERE src=? OR dst=? ORDER BY rule", (key, key))]
             ev['issues'] = [row[0] for row in db.execute("SELECT code FROM issues WHERE event_id=?", (key,))]
             return ev
-        if method in ("rerun","export","continue"):
+        if method in ("rerun","export","continue","compare","analyze","ask"):
             record = _run(root, case, sid, params['run_id'])
             query = record["query"]
             if method == 'continue':
@@ -185,11 +188,24 @@ def dispatch(root, method, params, cancelled=lambda: False):
         else:
             raise ValueError('INVALID_METHOD')
         result = graph.trace(db, **query)
-        if method in ("rerun","export"):
+        if method in ("rerun","export","analyze","compare","ask"):
             if record['result_digest'] != digest(result):
                 raise ValueError("SNAPSHOT_CHANGED")
             if method == "export":
-                return _report(root, params['path'], record, result)
+                from .report import export
+                return export(root, params, record, result)
+            if method == "compare":
+                other = params['other_case_id']
+                store._case(root, other)
+                return cases.compare(root, case, other, result, cancelled)
+            if method == "ask":
+                from .assistant import answer
+                return answer(result, params, query)
+            if method == "analyze":
+                from .analytics import analyze
+                return analyze(db, result, rules=params.get('rules'), gnn=params.get('gnn', False),
+                               anchors=params.get('anchors'), seed=query['seed'],
+                               direction=query.get('direction','backward'))
         record = dict(query=query, snapshot_id=sid, case_id=case, result_digest=digest(result),
                       rules=info["rules"], parser=info["parser"])
         run_id = digest(record)
