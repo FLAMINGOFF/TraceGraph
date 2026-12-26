@@ -212,6 +212,7 @@ async fn dispatch(engine: State<'_, Arc<Engine>>, method: String, mut params: Va
                 | "lab_export"
                 | "save_study"
                 | "insight"
+                | "operations"
                 | "tasks"
                 | "gate"
                 | "decision"

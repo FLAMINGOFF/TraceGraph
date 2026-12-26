@@ -1,0 +1,76 @@
+{{- if and (gt (int .Values.replicas) 1) (not .Values.allowSharedPosixLocks) }}
+{{- fail "Multiple gateways require reliable cross-node POSIX locking on the mounted case volume" }}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-gateway
+spec:
+  replicas: {{ .Values.replicas }}
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  selector:
+    matchLabels: {app: {{ .Release.Name }}-gateway}
+  template:
+    metadata:
+      labels: {app: {{ .Release.Name }}-gateway}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      terminationGracePeriodSeconds: 135
+      initContainers:
+        - name: settings
+          image: {{ .Values.image | quote }}
+          command: ["python", "-c", "import shutil,pathlib; src=pathlib.Path('/settings'); dst=pathlib.Path('/run/tracegraph'); [shutil.copyfile(p,dst/p.name) for p in src.iterdir() if p.is_file() and not p.name.startswith('.')]"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: config, mountPath: /settings, readOnly: true}
+            - {name: runtime, mountPath: /run/tracegraph}
+      containers:
+        - name: gateway
+          image: {{ .Values.image | quote }}
+          args: ["serve","--host","0.0.0.0"]
+          ports: [{name: mtls, containerPort: 8443}]
+          readinessProbe:
+            tcpSocket: {port: mtls}
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket: {port: mtls}
+            periodSeconds: 30
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          resources: {{ toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - {name: cases, mountPath: /cases}
+            - {name: runtime, mountPath: /run/tracegraph, readOnly: true}
+            - {name: temp, mountPath: /tmp}
+      volumes:
+        - name: config
+          secret: {secretName: {{ .Values.secret | quote }}, defaultMode: 288}
+        - name: cases
+          persistentVolumeClaim: {claimName: {{ .Values.caseClaim | quote }}}
+        - name: runtime
+          emptyDir: {medium: Memory, sizeLimit: 8Mi}
+        - name: temp
+          emptyDir: {medium: Memory, sizeLimit: 2Gi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-gateway
+spec:
+  type: ClusterIP
+  selector: {app: {{ .Release.Name }}-gateway}
+  ports: [{port: 8443, targetPort: mtls}]

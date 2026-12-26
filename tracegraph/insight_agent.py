@@ -78,6 +78,10 @@ def _advice(question, enabled, local, cancelled):
     checks = [dict(model="TraceGraph", status="offline", topic=local)]
     if not enabled or local in ("path", "inventory"):
         return checks, None
+    budget = os.getenv("TRACEGRAPH_AGENT_BYTES", "8192")
+    if not re.fullmatch("[0-9]{1,5}",budget) or not len(question.encode()) <= int(budget) <= 8192:
+        checks.append(dict(model="Local", status="unavailable"))
+        return checks, None
     config = os.getenv("TRACEGRAPH_AGENT_MODELS", os.getenv("TRACEGRAPH_MODELS", os.getenv("TRACEGRAPH_MODEL", "")))
     engines = list(dict.fromkeys(x.strip() for x in config.split(",") if x.strip()))[:3]
     if not engines:
@@ -86,9 +90,9 @@ def _advice(question, enabled, local, cancelled):
     for i, spec in enumerate(engines, 1):
         store._check_cancel(cancelled)
         engine, name = "ollama", spec
-        if spec.startswith(("mlx:", "openai:", "ollama:")):
+        if spec.startswith(("mlx:", "openai:", "ollama:", "deepseek:", "glm:")):
             engine, name = spec.split(":", 1)
-        tag = dict(mlx="MLX", openai="OpenAI compatible", ollama="Ollama")[engine] + f" {i}"
+        tag = dict(mlx="MLX", openai="OpenAI compatible", ollama="Ollama", deepseek="DeepSeek", glm="GLM")[engine] + f" {i}"
         plan = None
         if (re.fullmatch(r"[\w./:-]{1,128}", name) and not name.lower().endswith("cloud")
                 and "://" not in name and not name.startswith(("/", ".", "-"))):
@@ -96,7 +100,8 @@ def _advice(question, enabled, local, cancelled):
         if plan is not None:
             plans.append(plan)
         status = "unavailable" if plan is None else ("agree" if plan[0] == local else "disagree")
-        checks.append(dict(model=tag, status=status, topic=plan[0] if plan else None))
+        checks.append(dict(model=tag, status=status, topic=plan[0] if plan else None,
+                           priority=plan[1] if plan else None))
     # Even unanimous suggestions cannot change the user's filters or query scope.
     if plans and len(plans)==len(engines) and all(p[0]==local and p[1]==plans[0][1] for p in plans):
         return checks, (local, plans[0][1], None)

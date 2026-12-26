@@ -113,7 +113,7 @@ fn render(input: &Value) -> Checked<String> {
     let mut page=format!(r#"<!DOCTYPE html><html lang="{}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>TraceGraph / {}</title><style>{}</style>
-<body><div id="start">TRACEGRAPH　 /　04　 ·　 {}</div><h1>{}</h1><p>{}</p>"#,
+<body><div id="start">TRACEGRAPH　 /　05　 ·　 {}</div><h1>{}</h1><p>{}</p>"#,
         t("zh-CN","en"),t("合成图实验","Synthetic graphs"),include_str!("paper.css"),
         t("合成基准","SYNTHETIC BENCHMARK"),t("图模型对比研究","Comparing graph models"),
         t("同一组合成场景上的节点异常排序。点击模型跳转至曲线和置信区间。这些分数不能估计现实案件的检出率。",

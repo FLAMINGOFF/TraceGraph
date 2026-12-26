@@ -17,7 +17,7 @@ CHUNK = 1024 * 1024
 MAX_TOTAL = 128 * 1024**3
 HASH = r"[0-9a-f]{64}"
 PART = r"events/day=\d{4}-\d\d-\d\d/bucket=[0-9a-f]/part-\d+-\d+\.parquet"
-SAFE = re.compile(rf"HEAD|notes\.json|decisions\.json|labels\.json|notebooks\.json|knowledge\.json|audit\.sqlite|sources/{HASH}|runs/{HASH}\.json|"
+SAFE = re.compile(rf"HEAD|operations\.json|notes\.json|decisions\.json|labels\.json|notebooks\.json|knowledge\.json|audit\.sqlite|sources/{HASH}|runs/{HASH}\.json|"
                   rf"snapshots/{HASH}/(?:manifest\.json|index\.sqlite|{PART})")
 
 

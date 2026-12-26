@@ -1,0 +1,32 @@
+name: tracegraph
+x-common: &common
+  image: tracegraph:5.0.0
+  build:
+    context: .
+    dockerfile: deploy/Dockerfile
+  user: "10001:10001"
+  read_only: true
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,size=512m,mode=1777
+  volumes:
+    - ${TG_CONFIG:-./private/config}:/run/tracegraph:ro
+    - ${TG_CASES:-./private/cases}:/cases
+services:
+  gateway:
+    <<: *common
+    ports: ["127.0.0.1:${TG_PORT:-8443}:8443"]
+  standby:
+    <<: *common
+    profiles: [ha]
+    ports: ["127.0.0.1:8444:8443"]
+  backup:
+    <<: *common
+    profiles: [backup]
+    command: ["worker"]
+    volumes:
+      - ${TG_CONFIG:-./private/config}:/run/tracegraph:ro
+      - ${TG_CASES:-./private/cases}:/cases
+      - ${TG_REPLICAS:-./private/replicas}:/replicas

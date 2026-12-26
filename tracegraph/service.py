@@ -12,7 +12,7 @@ import tempfile
 from . import cases, demo, graph, store, vault, locker
 from .adapters import canonical
 
-WORKBENCH = ("center", "consult", "journal", "clusters", "insight")
+WORKBENCH = ("center", "consult", "journal", "clusters", "insight", "operations")
 SCOPE = ("history", "identities", "hypotheses")
 WITH_RUN = ("rerun", "export", "analyze", "compare", "ask", "models", "counterfactual", "sign", *WORKBENCH)
 QUERY_KEYS = ("seed", "start", "end", "direction", "strict", "max_hops", "max_events", "max_edges")
@@ -150,6 +150,13 @@ def dispatch(root, method, params, cancelled=lambda: False):
                         return locker.team_call(temp, state, actor, method, params)
             if role == "viewer" and method == "insight":
                 params = dict(params, masked=True, model=False)
+            if method == "operations":
+                if role=="viewer" and (params.get("feed") or params.get("action","review")!="review"):
+                    raise ValueError("ACCESS_DENIED")
+                if role and role!="admin" and params.get("action")=="approve":
+                    raise ValueError("ACCESS_DENIED")
+                if role=="viewer":
+                    params=dict(params,masked=True)
             result = _run_action(roots[case], root, roots[other], owner, method, params, cancelled)
             if owner and method == "poll" and result["state"] in ("idle", "partial"):
                 actor["unchanged"] = True
@@ -190,7 +197,7 @@ def _run_action(root, identity_root, other_root, user, method, params, cancelled
         elif method in SCOPE:
             detail = digest({k: params[k] for k in ("host", "at", "compare_at", "start", "end", "exclude",
                             "exclude_sources", "custom", "bins", "limit") if k in params})
-        elif method == "insight":
+        elif method in ("insight","operations"):
             detail = result["digest"]
         elif method == "knowledge":
             detail = result["id"]
@@ -311,6 +318,9 @@ def _dispatch(root, method, params, cancelled, identity_root, other_root, user):
                 if method == "insight":
                     from . import insight
                     return insight.analyze(root, case, sid, db, result, query, params, cancelled)
+                if method == "operations":
+                    from .operations import review
+                    return review(root, case, sid, db, result, params, user, cancelled)
                 if method == "center":
                     return desk.center(root, case, sid, info, db, result, cancelled)
                 if method == "consult":

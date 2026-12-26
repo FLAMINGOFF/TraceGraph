@@ -177,6 +177,10 @@ def score(trace, params, cancelled=lambda: False, *, db=None):
     result = dict(models=outputs, events=len(events), truncated=trace["truncated"], training=TRAINING)
     if name in EXTENDED or name == "extended":
         from .model_v4 import activity_scores, transition_scores
+        if name in ("extended", "sage4"):
+            from . import adaptive, adaptive_structure
+            result["adaptive"], result["online_sage"] = adaptive.summary(events, db)
+            result["structural"] = adaptive_structure.summary(graph)
         result["training"] = EXTENDED_TRAINING
         earlier = transition_scores(events, db)
         result["transition"] = dict(scored=len(earlier), abstained=len(events)-len(earlier),

@@ -102,6 +102,16 @@ def score(records, positive):
     current, cut = research.ready("sage4")
     predictions = research.percentages(current, g)
     n = sum(v > cut for v in predictions.values())
+    from tracegraph import adaptive, adaptive_structure
+    neural = dict(scores={}, novel=0, excess=0)
+    behavior, values = adaptive.evaluate(rows, neural=neural)
+    supported = set(neural.pop("scores"))
+    neural.update(scored=len(supported), abstained=len(rows)-len(supported),
+                  only_online=len(supported-set(scores)), threshold=None, f1=None)
+    behavior.update(only_adaptive=len(set(values)-set(scores)), threshold=None,
+                    precision=None, f1=None, false_positive_rate=None)
+    structural = adaptive_structure.summary(g)
+    structural.pop("ranked")
     prior = set(transition_scores(rows))
     peer = activity_scores(rows)
     union = set(scores) | set(peer)
@@ -111,6 +121,7 @@ def score(records, positive):
                         positive_hit_rate=round(n/len(rows), 6) if positive else None,
                         outside_vocabulary=len(rows)-len(g.ids), isolated=len(g.ids)-len(g.active),
                         outside_training_context=len(g.active)-len(predictions)),
+                adaptive=behavior, structural=structural, online_sage=neural,
                 transition_context=dict(scored=len(prior), abstained=len(rows)-len(prior),
                                         only_transition=len(prior-set(scores)), shared=len(prior&set(scores)),
                                         v3_or_transition=len(prior|set(scores)),

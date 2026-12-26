@@ -1,0 +1,9 @@
+**
+!requirements*.txt
+!tracegraph/
+!tracegraph/*.py
+tracegraph/__pycache__/
+!LICENSE
+!deploy/
+deploy/**
+!deploy/Dockerfile

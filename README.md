@@ -2,19 +2,21 @@
 
 本地离线的事件溯源与依赖图调查工作台。用一条已知事件定位可能的上游输入，或追踪后续影响，再回到原始日志逐行核对。仅用于已获授权的离线数据。
 
-![TraceGraph 4.0 测试版，模拟缺边对查询的影响](docs/figures/sensitivity-v4.png)
+![TraceGraph 5.0 测试版，按信息增益比较补证方案](docs/figures/plan-v5.png)
 
-**4.0.0 桌面测试版** · [4.0 调查指南](docs/V4DESK.md) · [使用手册](docs/WORKBENCH.md) · [构建与验证](docs/DESKTOP.md) · [验收记录](PROGRESS.md) · [设计文档](docs/DESIGN.md) · [变更范围](TASKS.md)
+**5.0.0 桌面测试版** · [5.0 调查指南](docs/V5DESK.md) · [使用手册](docs/WORKBENCH.md) · [构建与验证](docs/DESKTOP.md) · [验收记录](PROGRESS.md) · [设计文档](docs/DESIGN.md) · [变更范围](TASKS.md)
 
 面向受信任工作站上的个人与小组。支持中英文、深浅主题、二维图与三维主机图。测试安装包未使用发布者证书签名或 Apple 公证。首次使用建议先打开内置演示，使用真实数据前先阅读[加密与协作边界](docs/TEAM.md)。
+
+5.0 新增[补证计划、状态回放、联合复核](docs/V5CASE.md)、[行为基线](docs/V5MODELS.md)与[情报和告警](docs/V5OPS.md)。在演示案件中运行溯源后按 `Alt + W`，选择「补证计划」，调整先验并比较最少要补查哪几类材料。
+
+[分段存储实验](docs/SCALE.md)、[字段保护](docs/PRIVACY.md)、[增量恢复](docs/INCREMENTAL.md)和[网关部署](docs/V5OPS.md)单独运行。**默认不会启用后台网络服务**。
 
 4.0 可查[证据缺口、因果敏感性、报告引用与云资源历史](docs/INSIGHT.md)。试用时打开内置演示，运行溯源后按 `Alt + W`，在「因果敏感性」里改变丢边率，比较同一份证据对不同假设的支持程度。
 
 3.0 增加[分页加密搜索](docs/V3.md)、[历史状态、身份图和竞争假设](docs/HISTORY.md)、证据中心、调查回放、知识问答、跨案聚类、工作流笔记和隐私检查。可按需单独配置[多客户端协作](docs/NETWORK.md)。[研究实验室](docs/RESEARCH.md)提供模型曲线、独立复核与误报分析。
 
 [运行与交接](docs/OPERATIONS.md)介绍快速解锁、双人审批、流式接入、冷备和大图索引。升级前请完整备份案件目录。桌面端可直接比较[13 种模型](docs/V4MODELS.md)。合成集得分不能表示真实事件检出率，真实数据上的可评分比例和压力测试结果见[实测记录](PROGRESS.md)。
-
-[4.0.0 安装包](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51881837701)提供 Apple Silicon、Windows x64 和 Linux x64 测试版，工作流保留 14 天。三端[独立试装](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51882806509)均通过。下载后解压 ZIP，核对[文件摘要](PROGRESS.md)。过期后可按构建说明重新生成。
 
 ## 调查工作流
 

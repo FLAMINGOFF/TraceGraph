@@ -1,0 +1,67 @@
+name: TraceGraph deployment
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/deployment.yml'
+      - 'deploy/**'
+      - 'native/segments/**'
+      - 'tracegraph/**'
+      - 'tools/verify_enterprise.py'
+      - 'tools/verify_segments.py'
+      - 'tools/gpu/**'
+      - 'tools/anchors/**'
+      - 'requirements*.txt'
+      - 'compose.yaml'
+      - '.dockerignore'
+permissions:
+  contents: read
+jobs:
+  validate:
+    if: github.repository == 'FLAMINGOFF/TraceGraph' && !github.event.repository.private
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify paged storage, graph distance and append checks
+        run: |
+          cargo test --release --locked --manifest-path native/segments/Cargo.toml
+          cargo build --release --locked --manifest-path native/segments/Cargo.toml
+          python tools/verify_segments.py
+          python tools/gpu/test_frontier.py -v
+      - name: Exercise signed identities, temporary PostgreSQL and mTLS
+        run: |
+          python -m pip install -r requirements.txt -r requirements-enterprise.txt
+          pg="$(pg_config --bindir)"
+          data="$(mktemp -d)"
+          "$pg/initdb" --auth-local=peer --auth-host=reject --username="$USER" -D "$data/db"
+          "$pg/pg_ctl" -D "$data/db" -l "$data/server.log" -o "-c listen_addresses='' -k $data" -w start
+          trap '"$pg/pg_ctl" -D "$data/db" -w stop' EXIT
+          TG_TEST_DSN="host=$data dbname=postgres" python tools/verify_enterprise.py
+          python tools/anchors/test_anchor.py -v
+      - name: Validate Compose, Helm and a minimal container
+        run: |
+          docker compose config --quiet
+          helm lint deploy/chart
+          helm template tracegraph deploy/chart > "$RUNNER_TEMP/manifest.yaml"
+          docker build -t tracegraph:5.0.0 -f deploy/Dockerfile .
+          docker run --rm --network none --read-only tracegraph:5.0.0 schema > "$RUNNER_TEMP/schema.json"
+          python -c 'import sys,json; assert json.load(sys.stdin)["openapi"]=="3.1.0"' < "$RUNNER_TEMP/schema.json"
+  swift:
+    if: github.repository == 'FLAMINGOFF/TraceGraph' && !github.event.repository.private
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Typecheck hardware clients
+        run: |
+          xcrun swiftc -typecheck tools/gpu/Frontier.swift
+          xcrun swiftc -typecheck tools/anchors/Enclave.swift

@@ -164,8 +164,16 @@ def cli(argv):
             cmd.add_argument("--task",required=True)
         if name in ("export","sign"):
             cmd.add_argument("--task")
+        if name == "operations":
+            cmd.add_argument("--feed",type=Path)
+            cmd.add_argument("--source",default="auto")
+            cmd.add_argument("--action",default="review")
+            cmd.add_argument("--assignee")
+            cmd.add_argument("--alert-id")
+            cmd.add_argument("--target",choices=["jira","servicenow"])
+            cmd.add_argument("--unmask",dest="masked",action="store_false")
         if name == "insight":
-            cmd.add_argument("--section", choices=["all","causal","coverage","agent","cloud"], default="all")
+            cmd.add_argument("--section", choices=["all","causal","coverage","agent","cloud","plan","machine","panel"], default="all")
             cmd.add_argument("--samples",type=int)
             cmd.add_argument("--gap-us",type=int)
             cmd.add_argument("--question")
@@ -317,6 +325,11 @@ def cli(argv):
             args['password'] = getpass(label + ' passphrase: ')
             if method not in ('restore','unlock') and getpass('Repeat passphrase: ') != args['password']:
                 raise ValueError('PASSWORD_MISMATCH')
+        if method=="operations" and args.get("feed"):
+            path=args["feed"]
+            if path.is_symlink() or not path.is_file() or path.stat().st_size>524288:
+                raise ValueError("INVALID_SOURCE")
+            args["feed"]=path.read_text("utf-8")
         if method in ("knowledge", "redact"):
             src = args.pop("file")
             if src.is_symlink() or not src.is_file() or src.stat().st_size > 256*1024:

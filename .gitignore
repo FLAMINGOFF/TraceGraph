@@ -67,3 +67,8 @@ positives.bin
 *.cdx.json
 release.json
 stream.sqlite
+
+/private/
+*.tgz
+*.idx
+*.dsn

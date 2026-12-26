@@ -172,7 +172,7 @@ def analyze(root, case, sid, db, trace, query, params, cancelled=lambda: False):
     section, language = params.get("section", "all"), params.get("language", "zh")
     masked = params.get("masked", True)
     model = params.get("model", False)
-    if section not in ("all", *SECTIONS) or language not in ("zh", "en"):
+    if section not in ("all", *SECTIONS, "plan", "machine", "panel") or language not in ("zh", "en"):
         raise ValueError("INVALID_SECTION")
     if type(masked) is not bool or type(model) is not bool or (model and masked):
         raise ValueError("INVALID_MODEL")
@@ -191,6 +191,16 @@ def analyze(root, case, sid, db, trace, query, params, cancelled=lambda: False):
         elif key == "cloud":
             from .insight_cloud import twin
             piece = twin(root, case, sid, db, query, params, zh, masked, cancelled)
+        elif key == "plan":
+            from .insight_plan import recommend
+            review = coverage(db, trace, query, store.manifest(root, case, sid), params, zh, cancelled)
+            piece = recommend(trace, query, params, review, zh, cancelled)
+        elif key == "machine":
+            from .insight_machine import playback
+            piece = playback(db, query, params, zh, masked, cancelled)
+        elif key == "panel":
+            from .insight_panel import assemble
+            piece = assemble(root, case, sid, db, trace, query, params, zh, masked, cancelled)
         result[key] = piece
         result["limited"] |= piece["limited"]
     store._check_cancel(cancelled)

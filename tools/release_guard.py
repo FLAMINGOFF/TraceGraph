@@ -40,9 +40,10 @@ def inventory():
     for path,spec in npm["packages"].items():
         if path:
             add("npm",spec.get("name",path.rsplit("node_modules/",1)[-1]),spec.get("version"))
-    for lib in tomllib.loads((ROOT/"desktop/src-tauri/Cargo.lock").read_text())["package"]:
-        if "source" in lib:
-            add("cargo",lib["name"],lib["version"],lib.get("checksum"))
+    for lock in ("desktop/src-tauri/Cargo.lock","native/segments/Cargo.lock"):
+        for lib in tomllib.loads((ROOT/lock).read_text())["package"]:
+            if "source" in lib:
+                add("cargo",lib["name"],lib["version"],lib.get("checksum"))
     return dict(bomFormat="CycloneDX",specVersion="1.5",version=1,
                 metadata=dict(component=dict(type="application",name="TraceGraph",version=__version__)),
                 components=[records[k] for k in sorted(records)])

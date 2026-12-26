@@ -15,10 +15,21 @@ import {Lab,Review} from './Research'
 import {Approvals,useApproval} from './Approvals'
 import {ClipboardCheck,Activity,BrainCircuit,CloudCog,NotebookPen} from 'lucide-react'
 import {Quality,Causal,Cloud,Agent} from './Insight'
+import {Search,Route,UsersRound,TimerReset,ChartNoAxesCombined,ListFilter,X} from 'lucide-react'
+import {EvidencePlan,TimeMachine,ReviewPanel} from './Reconstruction'
+import {Adaptive} from './Adaptive'
+import {Operations} from './Operations'
 
 export default function Studio(props:Tools) {
   const {t,refCase,trace}=props
   const groups=[
+    {caption:t('综合研判','Analysis & triage'), tools:[
+      ['plan',Route,t('补证计划','Evidence plan'),EvidencePlan],
+      ['machine',TimerReset,t('状态回放','State playback'),TimeMachine],
+      ['adaptive',ChartNoAxesCombined,t('行为基线','Behaviour'),Adaptive],
+      ['panel',UsersRound,t('联合复核','Joint review'),ReviewPanel],
+      ['operations',ListFilter,t('情报与告警','Alert queue'),Operations],
+    ]},
     {caption:t('调查','Investigate'), tools:[
       ['events', Layers3, t('跨源时间线','Timeline'),CrossSource],
       ['quality',Activity,t('证据完整度','Coverage'),Quality],
@@ -46,17 +57,25 @@ export default function Studio(props:Tools) {
       ['proof', Fingerprint, t('签名与核验','Sign & verify'),Proof],
     ]},
   ] as const
-  const tabs=[...groups[0].tools,...groups[1].tools,...groups[2].tools]
+  const tabs=[...groups[0].tools,...groups[1].tools,...groups[2].tools,...groups[3].tools]
   type Tab=typeof tabs[number][0]
   const [tab,choose]=useState<Tab>('events')
   const [visited,remember]=useState<Tab[]>(['events'])
+  const [search,filter]=useState('')
+  const matches=(id:string,title:string)=>(id+' '+title).toLowerCase().includes(search.trim().toLowerCase())
   const active=tabs.find(([id])=>id===tab)!
   return <div className="studio">
     <div className="deskMenu" role="navigation" aria-label={t('工作台视图','Views')}
       onKeyDown={e=>{
-        const options=Array.from(e.currentTarget.querySelectorAll('button'))
+        const options=Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('button[data-action]'))
         const at=options.indexOf(e.target as HTMLButtonElement)
-        if(at<0)return
+        if(at<0){
+          if(e.target instanceof HTMLInputElement && options[0]){
+            if(e.key==='ArrowDown'){e.preventDefault();options[0].focus()}
+            if(e.key==='Enter'){e.preventDefault();options[0].click();options[0].focus()}
+          }
+          return
+        }
         if(e.key==='ArrowRight'){
           e.preventDefault()
           document.querySelector<HTMLElement>('.deskPane:not([hidden])')?.focus()
@@ -67,8 +86,15 @@ export default function Studio(props:Tools) {
         e.preventDefault()
         options[(i+options.length)%options.length].focus()
       }}>
-      {groups.map(g=><div key={g.caption}><h3>{g.caption}</h3>
-        {g.tools.map(([id,Icon,label])=><button key={id} data-action={'studio-'+id}
+      <section className="v5Search">
+        <Search size={14}/>
+        <input data-testid="studio-search" type="text" spellCheck={false} autoComplete="off" value={search} maxLength={50}
+          placeholder={t('查找视图','Find a view')} aria-label={t('查找视图','Find a view')} onChange={e=>filter(e.target.value)}/>
+        {search&&<button type="button" aria-label={t('清除查找','Clear search')} onClick={()=>filter('')}><X size={14}/></button>}
+      </section>
+      {!tabs.some(([id,,title])=>matches(id,title))&&<p className="muted">{t('无匹配视图','No matching views')}</p>}
+      {groups.map(g=>g.tools.some(([id,,title])=>matches(id,title))&&<div key={g.caption}><h3>{g.caption}</h3>
+        {g.tools.map(([id,Icon,label])=>matches(id,label)&&<button key={id} data-action={'studio-'+id}
           aria-pressed={tab===id} onClick={()=>{if(!visited.includes(id))remember([...visited,id]);choose(id)}}>
           <Icon/>{label}</button>)}
       </div>)}
@@ -79,7 +105,7 @@ export default function Studio(props:Tools) {
         {t('查询','Run')} <code>{trace.run_id.slice(0,10)}</code>
         <div className="flex"/><span className="badge">{props.masked?t('已遮盖','Masked'):t('本地显示','Local view')}</span>
       </div>
-      {tabs.map(([id,,,Panel])=>visited.includes(id)&&(!['approvals','proof'].includes(id)||tab===id)&&<div className="deskPane" key={id} hidden={id!==tab} role="region" aria-label={active[2]} tabIndex={-1}>
+      {tabs.map(([id,,,Panel])=>visited.includes(id)&&(!['approvals','proof','machine','operations'].includes(id)||tab===id)&&<div className="deskPane" key={id} hidden={id!==tab} role="region" aria-label={active[2]} tabIndex={-1}>
         <h2 aria-live="polite">{active[2]}</h2>
         <Panel {...props}/>
       </div>)}

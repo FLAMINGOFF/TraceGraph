@@ -10,7 +10,7 @@ import sqlite3
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tracegraph import graph, research, store  # noqa: E402
+from tracegraph import graph, research, store, adaptive, adaptive_structure  # noqa: E402
 from tracegraph.graph_models import Graph, CATALOG as NAMES  # noqa: E402
 from tracegraph.model_v4 import activity_scores, transition_scores  # noqa: E402
 
@@ -56,6 +56,16 @@ def profile(root, case, snapshot, *, size=2000, batches=1, family="all", start=-
             edges += len(g.edges)
             recognized += len(g.ids)
             connected += len(g.active)
+            neural = dict(scores={}, novel=0, excess=0)
+            behavior, values = adaptive.evaluate(rows, db, neural=neural)
+            context["online_sage_scored"] += len(neural["scores"])
+            context["online_sage_novel"] += neural["novel"]
+            context["online_sage_excess"] += neural["excess"]
+            context["adaptive_scored"] += len(values)
+            context["adaptive_ood"] += behavior["ood"]
+            structural = adaptive_structure.summary(g)
+            context["structural_scored"] += structural["scored"]
+            context["structural_above_synthetic_cut"] += structural["flagged"]
             prior = set(transition_scores(rows, db))
             context["transition_scored"] += len(prior)
             local = set(activity_scores(rows, db))

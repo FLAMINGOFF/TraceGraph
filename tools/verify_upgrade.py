@@ -1,4 +1,4 @@
-"""Check a local 4.0 distribution with synthetic data, optionally upgrading a 0.1, 1.0, 2.0 or 3.0 case.
+"""Check a local 5.0 distribution with synthetic data, optionally upgrading a 0.1, 1.0, 2.0, 3.0 or 4.0 case.
 
 Point --legacy only at a trusted checkout. It runs that copy's Python CLI.
 No log files are required and all cases are created in temporary directories.
@@ -135,7 +135,7 @@ def upgrade(binary, home, env, legacy):
         ("snapshots", ref), ("rerun", run), ("attest", ref), ("manifest", ref)])
     assert state["snapshot_id"] == fresh["snapshot_id"]
     assert len(history["snapshots"]) == 2 and prior == saved and attested["verified"]
-    print("PASS 0.1, 1.0, 2.0 or 3.0 demo and case, time correction, two snapshots and 4.0 archive replay")
+    print("PASS 0.1, 1.0, 2.0, 3.0 or 4.0 demo and case, time correction, two snapshots and 5.0 archive replay")
 
 
 def main():
@@ -143,7 +143,7 @@ def main():
         raise SystemExit("Run without -O to enable verification")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
-    parser.add_argument("--legacy", type=Path, help="trusted 0.1, 1.0, 2.0 or 3.0 checkout with its original fixtures")
+    parser.add_argument("--legacy", type=Path, help="trusted 0.1, 1.0, 2.0, 3.0 or 4.0 checkout with its original fixtures")
     opt = parser.parse_args()
     binary = opt.binary.resolve(strict=True)
     with tempfile.TemporaryDirectory() as tmp:
