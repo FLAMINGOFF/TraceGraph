@@ -30,6 +30,22 @@
 - 前端编译、Tauri Rust 四项测试、打包引擎 IPC、Linux deb 和 Chromium 界面联调通过。用 4.0.0 源码创建合成旧案，再用 5.0.0 引擎核对两个快照、时间修正与归档回放。界面自动化以桥接方式替代系统文件选择。测试包未使用正式发布者证书或 Apple 公证。
 - `tools/release_guard.py sbom` 列出 531 项直接 Python 依赖及 npm、Cargo 锁定组件的去重集合。清单不覆盖所有系统动态库。
 
+### 5.0 三平台验收记录
+
+[构建代码](https://github.com/FLAMINGOFF/TraceGraph/commit/c9b17ea086a73bcf49ffe23d9d0dccfd1b2f8808) · [三端安装包](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51886433193) · [独立试装](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51887926542)
+
+三个系统分别在干净的运行环境安装同一构建任务的产物，连续启动两次，核对保存的查询与 10 个事件、9 条关系的演示结果。macOS 首次试装排队取消，单独重跑后通过。[macOS 15 兼容性任务](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51890758158)另行核验同一 DMG，结果单列。下面的 SHA-256 对应解压后的单个文件。下载归档也已核对 GitHub 提供的摘要。测试包没有发布者签名或 Apple 公证。
+
+| 平台及试装记录 | 安装文件 | SHA-256 |
+|---|---|---|
+| [Apple Silicon](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51887926542/job/160427666325) | TraceGraph_5.0.0_aarch64.dmg | `07a37266f9ba892c9f7eb9e90a9fbdf15a0b4c28fd2e183d88fc2c1a159c6f74` |
+| [Windows x64](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51887926542/job/160422328647) | TraceGraph_5.0.0_x64-setup.exe | `7e44af1615625ae29ec30dc9e85db4ff7c59ecebe825d26ef772ca4601d4ba64` |
+| [Linux x64](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51887926542/job/160422328276) | TraceGraph_5.0.0_amd64.deb | `2836391445ea89bb0f912f3b7b314b0002967de5ed8e5fe53cf91a28d2ca0d21` |
+
+- 各端均发现 255 项测试，未出现失败。Linux 主回归跳过 1 项可选依赖测试，覆盖率 82%，另装运维依赖后 9 项运维测试通过。macOS 跳过 4 项，Windows 跳过 5 项，涉及可选压缩图、身份依赖及操作系统文件权限。完整依赖下的本地 Linux 回归无跳过项。
+- 使用从 GitHub 下载的 Linux 包提取引擎。分别用 [0.1](https://github.com/FLAMINGOFF/TraceGraph/commit/ee237503ac8e548dddede728853c6bb644bbad44)、[1.0](https://github.com/FLAMINGOFF/TraceGraph/commit/54f797291430b9967b7ecec0616f7cf85893ca18)、[2.0](https://github.com/FLAMINGOFF/TraceGraph/commit/929f45cd23a453ecbbb99cd161fe06624ce4e6d6)、[3.0](https://github.com/FLAMINGOFF/TraceGraph/commit/77ee2b0e30270fe31ef1dd9f195a01b981e1a282)、[4.0](https://github.com/FLAMINGOFF/TraceGraph/commit/4bcffa4ee5ae35ba40e0c6c78afcd6acd4153c75) 创建旧案，逐一通过原查询、时间修正、双快照、归档恢复与回放检查。九来源合成导入、三引擎协作及 Chromium 联调均通过。
+- 安装包对应的应用代码为上述构建提交。随后加入的验证脚本与中英文文档无需重新打包。工作流产物保留 14 天。
+
 ## 4.0.0 桌面测试版
 
 3.1 至 4.0 的功能边界见[任务表](TASKS.md)，桌面操作见[调查指南](docs/V4DESK.md)。

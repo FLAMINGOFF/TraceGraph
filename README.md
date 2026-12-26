@@ -18,6 +18,8 @@
 
 [运行与交接](docs/OPERATIONS.md)介绍快速解锁、双人审批、流式接入、冷备和大图索引。升级前请完整备份案件目录。桌面端可直接比较[13 种模型](docs/V4MODELS.md)。合成集得分不能表示真实事件检出率，真实数据上的可评分比例和压力测试结果见[实测记录](PROGRESS.md)。
 
+[5.0.0 安装包](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51886433193)提供 Apple Silicon、Windows x64 和 Linux x64 测试版，工作流保留 14 天。三端[独立试装](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51887926542)均通过。解压下载的 ZIP，核对[安装文件摘要](PROGRESS.md)。过期后可按[构建说明](docs/DESKTOP.md)重新生成。
+
 ## 调查工作流
 
 | 任务 | 操作与边界 |
