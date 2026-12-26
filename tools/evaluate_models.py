@@ -16,6 +16,7 @@ from time import perf_counter, process_time
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from tracegraph import graph, research, store  # noqa: E402
+from tracegraph.lab import tally, metrics  # noqa: E402
 from tracegraph.graph_models import NAMES, Graph, fit  # noqa: E402
 
 SPLITS = {"train", "calibration", "holdout"}
@@ -101,32 +102,6 @@ def suite(root=None, path=None):
     data = path.read_bytes()
     plan = json.loads(data.decode("utf-8"), object_pairs_hook=unique)
     return sha256(data).hexdigest(), *from_cases(root, plan)
-
-
-def tally(truth, predictions, threshold):
-    counts = Counter()
-    for key, label in truth.items():
-        if label is None:
-            counts['unknown'] += 1
-        elif key not in predictions:
-            counts['missed_positive' if label else 'missed_negative'] += 1
-        elif predictions[key] > threshold:
-            counts['tp' if label else 'fp'] += 1
-        else:
-            counts['fn' if label else 'tn'] += 1
-    return counts
-
-
-def metrics(counts):
-    def ratio(n, d):
-        return round(n / d, 6) if d else None
-    tp, fp, tn, fn, mp, mn, unknown = [
-        counts.get(k, 0) for k in ("tp", "fp", "tn", "fn", "missed_positive", "missed_negative", "unknown")]
-    # Abstentions on known positives count against overall recall and F1.
-    return dict(tp=tp, fp=fp, tn=tn, fn=fn, unscored_positive=mp, unscored_negative=mn,
-                unknown=unknown, precision=ratio(tp, tp+fp), recall=ratio(tp, tp+fn+mp),
-                f1=ratio(2*tp, 2*tp+fp+fn+mp), false_positive_rate=ratio(fp, fp+tn),
-                coverage=ratio(tp+fp+tn+fn, tp+fp+tn+fn+mp+mn))
 
 
 def peak_mib():

@@ -17,7 +17,8 @@ METHODS = ('cases', 'demo', 'import', 'trace', 'search', 'evidence', 'export', '
            'continue', 'manifest', 'reconcile', 'snapshots', 'diff', 'audit', 'transfer',
            'attest', 'seal', 'restore', 'remove', 'scan', 'analyze', 'compare', 'ask',
            'protect', 'lock', 'unlock', 'members', 'grant', 'revoke', 'note', 'notes',
-           'sign', 'verify', 'counterfactual', 'models', 'poll', 'timeline')
+           'sign', 'verify', 'counterfactual', 'models', 'poll', 'timeline', *service.SCOPE, *service.WORKBENCH,
+           'lab', 'lab_export', 'knowledge', 'redact', 'review', 'annotate', 'playback')
 
 
 def error_code(exc):
@@ -107,6 +108,17 @@ def cli(argv):
             'TRACEGRAPH_HOME', Path.home() / '.tracegraph' / 'cases')))
         if name in ('cases', 'demo', 'ipc'):
             continue
+        if name in ("lab","lab_export"):
+            cmd.add_argument("--algorithm", default="sage")
+            cmd.add_argument("--corruption", type=int, default=30)
+            cmd.add_argument("--percentile", type=int, default=95)
+            cmd.add_argument("--seed", type=int, default=9216)
+            if name=="lab_export":
+                cmd.add_argument("--to", dest="path", type=Path, required=True)
+            continue
+        if name=="redact":
+            cmd.add_argument("--file", type=Path, required=True)
+            continue
         if name == "verify":
             cmd.add_argument("--from", dest="path", type=Path, required=True)
             cmd.add_argument("--fingerprint", required=True)
@@ -134,7 +146,42 @@ def cli(argv):
             cmd.add_argument('--uncertainty-us', type=int, default=0)
         if name == 'models':
             cmd.add_argument('--algorithm', choices=['all','sage','gat','temporal','autoencoder','forest','transformer'],default='all')
+        if name in service.WORKBENCH:
+            cmd.add_argument("--run", dest="run_id", required=True)
+        if name in service.SCOPE:
+            cmd.add_argument("--host")
+            cmd.add_argument("--limit", type=int)
+            if name == "history":
+                cmd.add_argument("--at", type=int)
+                cmd.add_argument("--compare-at", type=int)
+                cmd.add_argument("--bins", type=int)
+            else:
+                cmd.add_argument("--start",type=int)
+                cmd.add_argument("--end",type=int)
+            if name=="hypotheses":
+                cmd.add_argument("--custom",type=Path)
+                cmd.add_argument("--exclude",action="append")
+                cmd.add_argument("--exclude-source",dest="exclude_sources",action="append")
+                cmd.add_argument("--language", choices=("zh","en"),default="zh")
+        if name == "playback":
+            cmd.add_argument("--seq",type=int,required=True)
+        if name in ("review","annotate"):
+            cmd.add_argument("--event",dest="event_id",required=True)
+            if name=="annotate":
+                cmd.add_argument("--vote",choices=["normal","anomaly","unknown"],required=True)
+                cmd.add_argument("--reason",required=True)
+        if name == "knowledge":
+            cmd.add_argument("--title",required=True)
+            cmd.add_argument("--file",type=Path,required=True)
+        if name == "journal":
+            cmd.add_argument("--command",choices=["list","save","run"],default="list")
+            cmd.add_argument("--steps",type=Path)
+            cmd.add_argument("--title")
+            cmd.add_argument("--language",choices=["zh","en"],default="zh")
+        if name == "consult":
+            cmd.add_argument("--history", type=Path)
         if name == 'counterfactual':
+            cmd.add_argument("--edits",type=Path)
             cmd.add_argument('--exclude',action='append')
             cmd.add_argument('--host-offsets',type=Path,help="JSON host to signed microsecond correction")
             cmd.add_argument('--rank',action='store_true')
@@ -188,7 +235,7 @@ def cli(argv):
             cmd.add_argument('--custodian', required=True, help='non-identifying custodian code')
         if name == 'diff':
             cmd.add_argument('--other-snapshot', dest='other_snapshot_id', required=True)
-        if name == 'compare':
+        if name in ('compare','clusters'):
             cmd.add_argument('--other-case', dest='other_case_id', required=True)
         if name in ('scan', 'analyze'):
             cmd.add_argument('--rules', type=Path, help='local Sigma YAML file')
@@ -198,8 +245,9 @@ def cli(argv):
         if name == 'analyze':
             cmd.add_argument('--gnn', action='store_true')
             cmd.add_argument('--anchors', type=Path, help='JSON clock reference pairs')
-        if name == 'ask':
-            cmd.add_argument('--snapshot-search', action='store_true')
+        if name in ('ask','consult'):
+            if name == 'ask':
+                cmd.add_argument('--snapshot-search', action='store_true')
             cmd.add_argument('--question', required=True)
             cmd.add_argument('--language', choices=['en','zh'], default='zh')
             cmd.add_argument('--model', action='store_true', help='allow topic selection via local model')
@@ -227,7 +275,12 @@ def cli(argv):
             args['password'] = getpass(label + ' passphrase: ')
             if method not in ('restore','unlock') and getpass('Repeat passphrase: ') != args['password']:
                 raise ValueError('PASSWORD_MISMATCH')
-        for field in ('rules','anchors','host_offsets','plugin'):
+        if method in ("knowledge", "redact"):
+            src = args.pop("file")
+            if src.is_symlink() or not src.is_file() or src.stat().st_size > 256*1024:
+                raise ValueError("INVALID_SOURCE")
+            args["text"] = src.read_text("utf-8")
+        for field in ('rules','anchors','host_offsets','plugin','steps','history','custom','edits'):
             path = args.get(field)
             if path:
                 if not path.is_file() or path.stat().st_size > 256*1024:

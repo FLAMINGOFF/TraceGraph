@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Circle, Crosshair, Focus, FolderOpen, Minus, Orbit, Play, Plus, Save, Square } from 'lucide-react'
+import { Circle, Clock3, Crosshair, Focus, FolderOpen, Minus, Orbit, Play, Plus, Save, Square } from 'lucide-react'
 import { call } from './bridge'
 import { EventRow, Trace, Translate, View, abbreviated, codeOf, eventTitle, opInfo, relation } from './model'
 
 type Camera = { yaw:number; pitch:number; scale:number; focus:number; dx:number; dy:number }
 type Frame = [number,number,number,number,number,number,number,number,number]
-type Tape = { version:1; run:string; frames:Frame[] }
+type Tape = { version:1|2; run:string; frames:Frame[] }
 type Vector = [number, number, number]
 type Projection = { x:number; y:number; depth:number; scale:number }
 type Props = {
@@ -23,7 +23,9 @@ const finite = (value:number) => Number.isFinite(value) && Math.abs(value)<=3000
 
 // Layout in world coordinates. Each machine is a separate grid of observations.
 // Time advances both along a row and upwards. The camera orbits the focus point.
-function space(events:EventRow[]) {
+function space(events:EventRow[], temporal:boolean) {
+  const first=events[0]?.t??0,last=events.at(-1)?.t??first
+  const lift=temporal?clamp(6,Math.sqrt(events.length)*1.8,15):2.6
   const hosts = new Map<string,number[]>()
   events.forEach((e,i) => {
     if (!hosts.has(e.host)) hosts.set(e.host, [])
@@ -44,20 +46,21 @@ function space(events:EventRow[]) {
     host.forEach((id,j) => {
       const row = Math.floor(j/cols)
       const order = row%2 ? cols-1-(j%cols) : j%cols
-      nodes[id] = [x+(order-(cols-1)/2)*2.25, .58+2.6*id/Math.max(1,events.length-1), z-(row-(rows-1)/2)*2.1]
+      const progress=temporal?(events[id].t-first)/Math.max(1,last-first):id/Math.max(1,events.length-1)
+      nodes[id] = [x+(order-(cols-1)/2)*2.25, .58+lift*progress, z-(row-(rows-1)/2)*2.1]
     })
     return {x,z,host,color:colors[i%colors.length]}
   })
-  return {nodes,floors,width,length,spanX:across*(width+1.25),spanZ:Math.ceil(hosts.size/across)*(length+1.5)}
+  return {nodes,floors,width,length,lift,temporal,duration:last-first,spanX:across*(width+1.25),spanZ:Math.ceil(hosts.size/across)*(length+1.5)}
 }
 
 function project(camera:Camera, grid:ReturnType<typeof space>, width:number, height:number) {
   const {yaw,pitch,dx,dy}=camera
-  const [cx,cy,cz]=grid.nodes[camera.focus] ?? [0,1.06,0]
+  const [cx,cy,cz]=grid.nodes[camera.focus] ?? [0,grid.temporal?.58+grid.lift/2:1.06,0]
   const c=Math.cos(yaw), s=Math.sin(yaw), cp=Math.cos(pitch), sp=Math.sin(pitch)
-  const radius = Math.hypot(grid.spanX,grid.spanZ,4)
+  const radius = Math.hypot(grid.spanX,grid.spanZ,grid.temporal?grid.lift:4)
   const distance = radius*1.75
-  const zoom = 1.39*camera.scale*Math.min(width/(grid.spanX+.5*grid.spanZ),height/(grid.spanZ+.45*grid.spanX+3.6))
+  const zoom = 1.39*camera.scale*Math.min(width/(grid.spanX+.5*grid.spanZ),height/(grid.spanZ+.45*grid.spanX+(grid.temporal?grid.lift+1:3.6)))
   return ([x,y,z]:Vector):Projection=>{
     const horizontal = c*(x-cx)-s*(z-cz)
     const far = s*(x-cx)+c*(z-cz)
@@ -70,7 +73,7 @@ function project(camera:Camera, grid:ReturnType<typeof space>, width:number, hei
 // A recording contains elapsed times, camera values and event ordinals only.
 // It cannot load data into another query, change the graph, or hide privacy controls.
 function validate(tape:Tape, run:string, n:number) {
-  if (!tape || tape.version!==1 || tape.run!==run) throw Error('REPLAY_RUN_MISMATCH')
+  if (!tape || ![1,2].includes(tape.version) || tape.run!==run) throw Error('REPLAY_RUN_MISMATCH')
   if (!Array.isArray(tape.frames) || !tape.frames.length || tape.frames.length>6000) throw Error('INVALID_REPLAY')
   let at=0
   for (const [i,f] of tape.frames.entries()) {
@@ -98,7 +101,9 @@ export default function OrbitGraph(p:Props) {
   const sample=useRef<Frame>()
   const start=useRef(0)
   const frames=useRef<Frame[]>([])
-  const grid = useMemo(()=>space(events),[events])
+  const [temporal,timeAxis]=useState(false)
+  const grid = useMemo(()=>space(events,temporal),[events,temporal])
+  const fit=(timed:boolean)=>move(timed?{...initial,pitch:.36}:initial)
   const [w,h] = size
   const ids = useMemo(()=>new Map(events.map((e,i)=>[e.id,i])),[events])
   const selected=active ? ids.get(active)??-1 : -1
@@ -135,7 +140,7 @@ export default function OrbitGraph(p:Props) {
     const last=frames.current.at(-1)!
     const end=Math.min(300000,Math.round(performance.now()-start.current))
     if (frames.current.length<6000) frames.current.push([Math.max(end,last[0]),...sample.current!.slice(1)] as Frame)
-    keep({version:1, run:trace.run_id, frames:[...frames.current]})
+    keep({version:temporal?2:1, run:trace.run_id, frames:[...frames.current]})
     record(false)
   }
   useEffect(()=>{
@@ -184,12 +189,20 @@ export default function OrbitGraph(p:Props) {
     try {
       const data=await call('open_replay')
       if(data.cancelled)return
-      keep(validate(data.model,trace.run_id,events.length))
+      const loaded=validate(data.model,trace.run_id,events.length)
+      keep(loaded)
+      timeAxis(loaded.version===2)
       savedAs(false)
       replay(true)
     } catch(e){fail(codeOf(e))}
   }
   const point=([x,y,z]:Vector)=>{const a=look([x,y,z]);return a.x+','+a.y}
+  const x0=-grid.spanX*.46,z0=grid.spanZ*.36
+  const plane=grid.nodes[cursor??selected]?.[1]
+  const axisLabel=(us:number)=>{
+    const [denom,unit]=grid.duration>=3600e6?[3600e6,'h']:grid.duration>=60e6?[60e6,'min']:grid.duration>=1e6?[1e6,'s']:grid.duration>=1e3?[1e3,'ms']:[1,'µs']
+    return '+'+Number((us/Number(denom)).toFixed(2))+' '+unit
+  }
   const sizes=ordered.map(o=>[o.i,clamp(6,o.scale*.275,22)] as const)
   const radii=new Map(sizes)
   return <>
@@ -197,7 +210,7 @@ export default function OrbitGraph(p:Props) {
       aria-label={t('三维主机图，方向键旋转，正负键缩放，Home 复位','3D map. Arrow keys rotate, plus and minus zoom, Home resets.')}
       onKeyDown={e=>{
         if(review || e.target!==e.currentTarget)return
-        if(e.key==='Home')move(initial)
+        if(e.key==='Home')fit(temporal)
         else if(e.key==='+'||e.key==='=')zoom(1.2)
         else if(e.key==='-')zoom(.82)
         else if(e.key==='ArrowLeft'||e.key==='ArrowRight')move({...cam,yaw:cam.yaw+(e.key==='ArrowLeft'?-.1:.1)})
@@ -217,7 +230,7 @@ export default function OrbitGraph(p:Props) {
           : {...g.cam,yaw:g.cam.yaw+x*.007,pitch:clamp(.09,g.cam.pitch-y*.006,1.52)})
       }} onLostPointerCapture={()=>{grab.current=undefined}}
       onWheel={e=>{if(!review)zoom(Math.exp(-clamp(-120,e.deltaY,120)/480))}}
-      onDoubleClick={e=>{if(!review && !(e.target as Element).closest('button')) move(initial)}}>
+      onDoubleClick={e=>{if(!review && !(e.target as Element).closest('button')) fit(temporal)}}>
       <svg width={w} height={h} className="orbMap" aria-hidden>
         <defs>
           {['actor','create','network','version'].map(k=><marker key={k} id={'arrow3'+k}
@@ -237,6 +250,18 @@ export default function OrbitGraph(p:Props) {
             </g>)}
           </g>
         })}
+        {temporal && <g stroke="var(--accent)" data-testid="time-ruler">
+          {plane!=null&&<polygon points={[point([x0,plane,z0]),point([-x0,plane,z0]),point([-x0,plane,-z0]),point([x0,plane,-z0])].join(' ')}
+            fill="var(--accent)" fillOpacity=".044" strokeDasharray="4 4" strokeOpacity=".35"/>}
+          <polyline points={point([x0,.58,z0])+' '+point([x0,.58+grid.lift,z0])} strokeOpacity=".6"/>
+          {(grid.duration===0?[0]:[0,.25,.5,.75,1]).map(rate=>{
+            const {x,y}=look([x0,.58+grid.lift*rate,z0])
+            return <g key={rate}>
+              <line x1={x-4} x2={x+4} y1={y} y2={y}/>
+              <text x={x-9} y={y+3} fontSize="10" textAnchor="end" className="mono" fill="var(--accent)" stroke="none">{axisLabel(grid.duration*rate)}</text>
+            </g>
+          })}
+        </g>}
         {ordered.map(({i,x,y})=>{
           const [wx,,wz]=grid.nodes[i],ground=look([wx,0,wz])
           return <g key={i} opacity={visible.has(events[i].id)?.43:.09} stroke="var(--muted)">
@@ -281,7 +306,10 @@ export default function OrbitGraph(p:Props) {
           onClick={()=>select(e)} onDoubleClick={()=>restart(e)}><i><Icon/></i>
           {shown.has(i) && <span className={above.has(i)?'above':undefined}>{abbreviated(eventTitle(item),15)}</span>}</button>
       })}
-      <div className="orbCaption"><Orbit/> {grid.floors.length} {t('个主机区域','host zones')} · {t('拖动旋转，Shift 平移，滚轮缩放','Drag to orbit · Shift to pan · Wheel to zoom')}</div>
+      <button className="outline clockMode" aria-pressed={temporal} data-action="time-axis" disabled={review||recording}
+        title={t('切换高度含义，显示实际时间差或事件顺序','Switch vertical scale between elapsed time and event order')}
+        onClick={()=>{fit(!temporal);timeAxis(!temporal)}}><Clock3/>{t('时间轴','Time axis')}</button>
+      <div className="orbCaption"><Orbit/>{temporal?t('高度表示距首条观测的时间','Height shows elapsed time since first event'):<> {grid.floors.length} {t('个主机区域','host zones')} · {t('拖动旋转，Shift 平移，滚轮缩放','Drag to orbit · Shift to pan · Wheel to zoom')}</>}</div>
       {trace.truncated&&<button className="warning truncated" onClick={p.expand}>{t('结果截断，调整限制','Truncated. Adjust limits')}</button>}
       {error && <button className="warning orbitHint" role="alert" onClick={()=>fail('')}>{error} ×</button>}
       {saved && <span className="badge orbitHint">{t('已保存镜头轨迹','Camera recording saved')}</span>}
@@ -298,7 +326,7 @@ export default function OrbitGraph(p:Props) {
           frames.current=[sample.current!]
         }}>{recording?<Square/>:<Circle/>}{recording?t('停止','Stop'):t('录制','Record')}</button>
       <button className="icon" data-action="replay-orbit" disabled={!tape||recording} title={t('回放录制','Play recording')}
-        onClick={()=>{play(false);replay(!review)}}>{review?<Square/>:<Play/>}</button>
+        onClick={()=>{play(false);timeAxis(tape?.version===2);replay(!review)}}>{review?<Square/>:<Play/>}</button>
       <button className="icon" data-action="save-orbit" title={t('另存镜头轨迹','Save recording')} disabled={!tape||recording||review||p.locked} onClick={save}><Save/></button>
       <button className="icon" data-action="load-orbit" title={t('打开同查询录制','Open recording for this query')} disabled={recording||review} onClick={open}><FolderOpen/></button>
       {(recording||review)&&<code>{(elapsed/1000).toFixed(1)}s</code>}
@@ -307,7 +335,7 @@ export default function OrbitGraph(p:Props) {
       <button className="icon" disabled={review} title={t('缩小','Zoom out')} onClick={()=>zoom(.8)}><Minus/></button>
       <button className="percent mono" disabled={review} title={t('实际大小','Reset zoom')} onClick={()=>move({...cam,scale:1})}>{Math.round(cam.scale*100)}%</button>
       <button className="icon" disabled={review} title={t('放大','Zoom in')} onClick={()=>zoom(1.25)}><Plus/></button>
-      <button className="icon" data-action="fit-orbit" disabled={review} title={t('恢复视角','Fit map')} onClick={()=>move(initial)}><Focus/></button>
+      <button className="icon" data-action="fit-orbit" disabled={review} title={t('恢复视角','Fit map')} onClick={()=>fit(temporal)}><Focus/></button>
     </div>
   </>
 }

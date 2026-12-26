@@ -13,7 +13,7 @@ import tempfile
 import threading
 import time
 
-from . import cases, demo, store, vault
+from . import cases, demo, store, vault, pages
 from .adapters import canonical
 
 _TIMEOUT = 15 * 60
@@ -22,8 +22,8 @@ _GUARD = threading.Lock()
 ROLES = {"admin", "analyst", "viewer"}
 TEAM = {"unlock", "lock", "grant", "revoke", "members", "note", "notes"}
 ADMIN = {"grant", "revoke", "members"}
-WRITES = {"import", "poll", "seal", "sign", "transfer", "export", "note"}
-READ_ONLY = {"search", "snapshots", "audit", "manifest", "reconcile", "notes", "members"}
+WRITES = {"import", "poll", "seal", "sign", "transfer", "export", "note", "knowledge", "annotate", "journal_save"}
+READ_ONLY = {"search", "snapshots", "audit", "manifest", "reconcile", "notes", "members", "review", "journal_list"}
 ARCHIVE = re.compile(r"TraceGraph-[0-9a-f]{16}\.tgcase")
 
 
@@ -161,9 +161,12 @@ def _write(db, folder, state, temp, master, cancelled):
     sid = store.current(temp, case)
     result = vault.seal(temp, case, sid, {"path": folder}, cancelled, master=master)
     path = folder / result["folder"]
+    changed = state.get("snapshot") != sid or state.get("search") != pages.VERSION
     state.update(file=path.name, updated=time.time_ns() // 1_000_000,
                  digest=store._file_hash(path), snapshot=sid,
                  count=store.manifest(temp, case, sid)["counts"]["events"])
+    if changed:
+        pages.rebuild(db, temp, state, master, cancelled)
     state.pop("tag", None)
     state["tag"] = bytes(SecretBox(blake2b(b"TraceGraph policy v1", key=master, digest_size=32).digest()).encrypt(sha256(canonical(state).encode()).digest())).hex()
     if os.name == "posix":
@@ -230,6 +233,7 @@ def _manage(state, actor, method, params):
         if who not in members or who == actor["user"]:
             raise ValueError("INVALID_USER")
         del members[who]
+        state.pop("search", None)
         actor["master"] = secrets.token_bytes(32)
         for m in members.values():
             m["wrapped"] = SealedBox(PublicKey(bytes.fromhex(m["public"]))).encrypt(actor["master"]).hex()
@@ -316,6 +320,16 @@ def opened(root, case, params, method, cancelled):
             raise ValueError("PERMISSION_DENIED")
         if store._case(root, case).exists():
             raise ValueError("PLAINTEXT_CONFLICT")
+        if (method == "search" and state.get("search") == pages.VERSION
+                and params.get("snapshot_id") in (None, state["snapshot"])
+                and "\0" not in str(params.get("text", ""))):
+            archive = folder / state["file"]
+            if archive.is_symlink() or not archive.is_file():
+                raise ValueError("PROTECTED_CASE_CHANGED")
+            actor["page_result"] = pages.search(db, state, actor["master"], params, cancelled)
+            yield None, state, actor
+            _session(root, case, (actor["user"], actor["key"]))
+            return
         with _scratch() as d:
             temp = Path(d)
             _open(temp, folder, state, actor["master"], cancelled)

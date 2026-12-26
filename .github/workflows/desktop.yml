@@ -82,6 +82,11 @@ jobs:
         if: runner.os != 'Linux'
       - run: python tools/verify_replay.py
       - run: python -B tools/test_identity.py
+      - name: Verify opt-in collaboration over loopback with temporary test certificates
+        if: runner.os == 'Linux'
+        run: |
+          python tools/verify_network.py
+          python tools/verify_collaboration.py
       - run: python tools/build_engine.py
       - run: python tools/smoke_engine.py
       - run: npm ci --no-audit --no-fund

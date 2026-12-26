@@ -121,6 +121,34 @@ impl Drop for Engine {
     }
 }
 
+// Return only preview text. Paths and filenames never enter the renderer.
+fn article(path: &std::path::Path) -> Answer {
+    use std::io::Read;
+    if path.is_symlink()
+        || !path.is_file()
+        || !path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("txt") || ext.eq_ignore_ascii_case("md"))
+    {
+        return Err("INVALID_ARTICLE".into());
+    }
+    let mut body = String::new();
+    std::fs::File::open(path)
+        .map_err(|_| "INVALID_ARTICLE")?
+        .take(65_537)
+        .read_to_string(&mut body)
+        .map_err(|_| "INVALID_ARTICLE")?;
+    let text = body.trim_start_matches('\u{feff}').trim();
+    if body.len() > 65_536
+        || text.is_empty()
+        || text.contains('\0')
+        || text.chars().count() > 16_000
+    {
+        return Err("INVALID_ARTICLE".into());
+    }
+    Ok(json!({"text":text}))
+}
+
 #[tauri::command]
 async fn dispatch(engine: State<'_, Arc<Engine>>, method: String, mut params: Value) -> Answer {
     if !params.is_object()
@@ -169,6 +197,21 @@ async fn dispatch(engine: State<'_, Arc<Engine>>, method: String, mut params: Va
                 | "counterfactual"
                 | "save_replay"
                 | "open_replay"
+                | "history"
+                | "identities"
+                | "hypotheses"
+                | "center"
+                | "playback"
+                | "redact"
+                | "clusters"
+                | "consult"
+                | "knowledge"
+                | "journal"
+                | "lab"
+                | "lab_export"
+                | "review"
+                | "annotate"
+                | "read_article"
         )
     {
         return Err("INVALID_METHOD".into());
@@ -179,6 +222,15 @@ async fn dispatch(engine: State<'_, Arc<Engine>>, method: String, mut params: Va
         params.as_object_mut().unwrap().remove("path");
         if matches!(method.as_str(), "save_replay" | "open_replay") {
             return replay::dispatch(&method, &params);
+        }
+        if method == "read_article" {
+            let Some(path) = rfd::FileDialog::new()
+                .add_filter("UTF-8 text", &["txt", "md"])
+                .pick_file()
+            else {
+                return Ok(json!({"cancelled":true}));
+            };
+            return article(&path);
         }
         if method == "unwatch" {
             let id = params["watch_id"].as_u64().ok_or("UNKNOWN_WATCH")?;
@@ -226,7 +278,9 @@ async fn dispatch(engine: State<'_, Arc<Engine>>, method: String, mut params: Va
                     .add_filter("TraceGraph archive", &["tgcase"])
                     .pick_file(),
             ),
-            "sign" | "verify" | "export" | "seal" => Some(rfd::FileDialog::new().pick_folder()),
+            "lab_export" | "sign" | "verify" | "export" | "seal" => {
+                Some(rfd::FileDialog::new().pick_folder())
+            }
             _ => None,
         };
         if let Some(choice) = pick {
@@ -270,6 +324,20 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preview_article_without_path() {
+        let tmp = std::env::temp_dir().join(format!("tg-preview-{}", std::process::id()));
+        std::fs::create_dir(&tmp).unwrap();
+        let path = tmp.join("notes.md");
+        std::fs::write(&path, "记录\n").unwrap();
+        assert_eq!(article(&path).unwrap(), json!({"text":"记录"}));
+        std::fs::write(&path, [0, 5]).unwrap();
+        assert!(article(&path).is_err());
+        std::fs::write(&path, "a".repeat(65537)).unwrap();
+        assert!(article(&path).is_err());
+        std::fs::remove_dir_all(tmp).unwrap();
+    }
 
     #[test]
     fn restart_packaged_engine() {

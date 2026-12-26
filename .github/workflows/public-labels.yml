@@ -1,0 +1,33 @@
+name: TraceGraph public reference
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/public-labels.yml'
+      - 'tools/public_labels.py'
+
+permissions:
+  contents: read
+
+jobs:
+  reference:
+    if: github.repository == 'FLAMINGOFF/TraceGraph' && !github.event.repository.private
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Measure a fixed public positive-only reference
+        run: |
+          set -euo pipefail
+          # Read only the published data blob. The local evaluator verifies its pinned
+          # Git object identity before opening the archive and emits aggregate counts.
+          url='https://raw.githubusercontent.com/AT03380/optc-labels/64c9f9b2e1a15bf3c2789d89d93dc0724cb0d4fa/labels/malicious.zip'
+          curl --fail --silent --show-error --proto '=https' --max-time 180 --retry 2 --max-filesize 60000000 -o "$RUNNER_TEMP/reference.zip" "$url"
+          python tools/public_labels.py "$RUNNER_TEMP/reference.zip" | tee -a "$GITHUB_STEP_SUMMARY"
+          rm "$RUNNER_TEMP/reference.zip"

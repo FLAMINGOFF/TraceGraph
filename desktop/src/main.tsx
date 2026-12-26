@@ -17,6 +17,7 @@ import Dialogs, { DialogName, Modal } from './Dialogs'
 import './styles.css'
 import './workspace.css'
 import './v2.css'
+import './v3.css'
 
 const demoName = 'Demo-01'
 const getPref = (key: string) => {
@@ -349,7 +350,7 @@ function App() {
       <span className="footHint"><ShieldCheck/>{t('关联不代表内容来源已证实','A link does not prove content origin')}</span>
     </footer>
     {dialog==='studio' && refCase && trace && seed && current && <Modal title={t('调查工作台','Investigation workbench')} close={()=>open()}>
-      <Studio {...{refCase, current, trace, seed, query, view, masked, t}} active={selection||seed} inspect={id=>{
+      <Studio key={JSON.stringify([trace.run_id,masked])} {...{refCase,current,cases,trace,seed,query,view,masked,t}} active={selection||seed} inspect={id=>{
         const event=trace.events.find(row=>row.id===id)
         if(event){select(event);open()}
         else reopen(refCase.case_id,refCase.snapshot_id,undefined,id)

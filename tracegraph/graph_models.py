@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import deque
+from copy import copy
 from math import ceil, exp, log1p, log2, sqrt, tanh
 from random import Random
 
@@ -190,14 +191,16 @@ class Attention:
 class Masked:
     """Predict the center operation without using it as an input feature."""
 
-    def __init__(self, name, rng):
+    def __init__(self, name, rng, *, corruption=0., relative=False):
+        self.corruption = corruption
+        self.relative = relative
         count = {"sage": 0, "gat": 1, "transformer": 2}[name]
         self.heads = [Attention(rng, name == "transformer") for _ in range(count)]
         width = count * H if count else 4 * N + 3
         self.layer = weights(rng, 10, width)
         self.out = weights(rng, N, 11)
 
-    def forward(self, g, i, lr=0):
+    def forward(self, g, i, lr=0, target=None):
         if self.heads:
             reps = [head.forward(g, i) for head in self.heads]
             x = [f for output, _ in reps for f in output]
@@ -206,7 +209,7 @@ class Masked:
         h = [tanh(dot(w, x)) for w in self.layer] + [1.]
         probs = softmax([dot(w, h) for w in self.out])
         if lr:
-            probs[g.ops[i]] -= 1
+            probs[g.ops[i] if target is None else target] -= 1
             dh = [d * (1-v*v) for d, v in zip(transpose_dot(self.out, probs)[:-1], h)]
             if self.heads:
                 dx = transpose_dot(self.layer, dh)
@@ -215,14 +218,26 @@ class Masked:
             adjust(self.layer, dh, x, lr)
             adjust(self.out, probs, h, lr)
         else:
-            return 1 - probs[g.ops[i]]
+            # Relative surprise discounts ambiguous neighborhoods with a diffuse posterior.
+            return 1 - probs[g.ops[i]] / (max(probs) if self.relative else 1.)
 
     def fit(self, graphs, rng):
-        rows = [(g, i) for g in graphs for i in g.active]
+        rows = [(n, i) for n, g in enumerate(graphs) for i in g.active]
         for epoch in range(14):
             rng.shuffle(rows)
-            for graph, i in rows:
-                self.forward(graph, i, .105 / (1 + epoch * .09))
+            views = graphs
+            if self.corruption:
+                # Denoising objective. Corrupt the context, never the target.
+                # The clean graph and its cached means remain unchanged.
+                views = []
+                for graph in graphs:
+                    noisy = copy(graph)
+                    noisy._contexts = {}
+                    noisy.ops = [rng.choice(graph.ops) if rng.random() < self.corruption else op
+                                 for op in graph.ops]
+                    views.append(noisy)
+            for n, i in rows:
+                self.forward(views[n], i, .105 / (1 + epoch * .09), graphs[n].ops[i])
 
     def predict(self, graph):
         return {graph.ids[i]: self.forward(graph, i) for i in graph.active}
@@ -236,7 +251,7 @@ class Temporal:
         self.transition = weights(rng, H, H)
         self.decoder = weights(rng, N, H + 1)
 
-    def forward(self, g, lr=0):
+    def forward(self, g, lr=0, probe=None):
         states, saved, scores = [], [], {}
         for i, parents in enumerate(g.parents):
             incoming = [(j, exp(-g.lag(i, j) / 9) / len(parents)) for j in parents]
@@ -245,6 +260,8 @@ class Temporal:
             probs = softmax(logits)
             if parents:
                 scores[g.ids[i]] = 1 - probs[g.ops[i]]
+                if probe is not None:
+                    probe[i] = tuple(probs)
             probs[g.ops[i]] -= 1.
             # The prediction above is made BEFORE seeing the current operation.
             states.append([tanh(dot(w, history) + b) for w, b in
@@ -366,20 +383,24 @@ class Forest:
             depth += 1
         return depth + node
 
+    def score_one(self, g, i):
+        x = g.mean_features(i, own=True)
+        mean = sum(self._length(tree, x) for tree in self.trees) / len(self.trees)
+        return 2 ** (-mean / self.norm)
+
     def predict(self, g):
-        out = {}
-        for i in g.active:
-            x = g.mean_features(i, own=True)
-            mean = sum(self._length(tree, x) for tree in self.trees) / len(self.trees)
-            out[g.ids[i]] = 2 ** (-mean / self.norm)
-        return out
+        return {g.ids[i]: self.score_one(g, i) for i in g.active}
 
 
-def fit(name, graphs, seed):
+def fit(name, graphs, seed, *, corruption=.30, relative=True):
     if name not in NAMES or not graphs or not any(g.active for g in graphs):
         raise ValueError("INVALID_MODEL_DATA")
     rng = Random(seed)
-    if name in ("sage", "gat", "transformer"):
+    if name == "sage":
+        if type(corruption) not in (int, float) or not 0 <= corruption < 1 or type(relative) is not bool:
+            raise ValueError("INVALID_MODEL_DATA")
+        model = Masked(name, rng, corruption=corruption, relative=relative)
+    elif name in ("gat", "transformer"):
         model = Masked(name, rng)
     else:
         model = {"temporal": Temporal, "autoencoder": Autoencoder, "forest": Forest}[name](rng)

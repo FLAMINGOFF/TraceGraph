@@ -7,7 +7,7 @@ export async function call(method: string, params: Record<string,unknown> = {}):
     return result
   } catch (error) {
     const issue=error instanceof Error ? error : new Error(String(error))
-    if(issue.message==='CASE_LOCKED') window.dispatchEvent(new CustomEvent('tg-lock',{detail:params.case_id}))
+    if(issue.message==='CASE_LOCKED'||issue.message==='PROTECTED_CASE_CHANGED') window.dispatchEvent(new CustomEvent('tg-lock',{detail:params.case_id}))
     throw issue
   }
 }

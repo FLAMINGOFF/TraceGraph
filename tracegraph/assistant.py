@@ -97,7 +97,7 @@ def _local(question, name):
         conn.close()
 
 
-def answer(trace, params, query, db=None):
+def answer(trace, params, query, db=None, *, checked_plan=None):
     question = params.get("question")
     if not isinstance(question, str) or not 1 <= len(question.strip()) <= 2048:
         raise ValueError("INVALID_QUESTION")
@@ -107,7 +107,7 @@ def answer(trace, params, query, db=None):
     enabled = bool(re.fullmatch(r"[\w./:-]{1,128}", name))
     if name.lower().endswith(('cloud', '-cloud')):
         enabled = False
-    plan = _local(question, name) if params.get('model') and enabled else None
+    plan = _local(question, name) if params.get('model') and enabled else checked_plan
     mode = 'local' if plan else 'offline'
     topic, priority, model_filter = plan or (_intent(question), "chronological", None)
     trace, stats = retrieve(trace, params, query, db, model_filter)

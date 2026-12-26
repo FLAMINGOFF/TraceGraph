@@ -1,14 +1,16 @@
 """Model comparison and local event ranking. No model creates or edits evidence."""
 from __future__ import annotations
 
+from collections import Counter
+from copy import copy
 from functools import lru_cache
 from math import ceil
 from random import Random
 import threading
 
-from .graph_models import Graph, fit, NAMES
+from .graph_models import Autoencoder, Forest, Graph, Masked, Temporal, fit, NAMES, OPS
 
-TRAINING = "synthetic-workflows/2"
+TRAINING = "synthetic-workflows/3"
 FIT_SEED = 9216
 _LOCK = threading.Lock()
 
@@ -95,6 +97,46 @@ def ready(name):
     return model, calibrate(model, validation)
 
 
+@lru_cache(maxsize=1)
+def _common():
+    frequencies = Counter(op for g in reference()[0] for op in g.ops)
+    return sorted(frequencies, key=lambda i: (-frequencies[i], i))
+
+
+def _explain(model, graph, values, ranked):
+    """Measure score sensitivity to a single replacement. No change to the evidence graph."""
+    probe = {}
+    if isinstance(model, Temporal):
+        model.forward(graph, probe=probe)
+    indices = {key: pos for pos, key in enumerate(graph.ids)}
+    rows = []
+    for key in ranked:
+        i = indices[key]
+        op = graph.ops[i]
+        alternative = next(v for v in _common() if v != op)
+        trial = copy(graph)
+        trial._contexts = {}
+        trial.ops = graph.ops.copy()
+        trial.ops[i] = alternative
+        if isinstance(model, Temporal):
+            # The current operation is predicted before updating the recurrent state.
+            new = 1 - probe[i][alternative]
+        elif isinstance(model, Masked):
+            new = model.forward(trial, i)
+        elif isinstance(model, Forest):
+            new = model.score_one(trial, i)
+        elif isinstance(model, Autoencoder):
+            losses = [1 - model.edge(trial, j, i) for j in trial.parents[i]]
+            losses.extend(1 - model.edge(trial, i, j) for j in trial.children[i])
+            new = sum(losses) / len(losses)
+        else:
+            raise ValueError("INVALID_ALGORITHM")
+        delta = round(values[key] - round(100 * new, 4), 4)
+        rows.append(dict(event_id=key, score=values[key], alternative=OPS[alternative], delta=delta,
+                         explanation=f"{OPS[op]} → {OPS[alternative]} · Δ {delta:+.2f} pp"))
+    return rows
+
+
 def score(trace, params, cancelled=lambda: False):
     """Offline, bounded novelty ranking. The frozen query and its results stay untouched."""
     name = params.get("algorithm", "all")
@@ -122,5 +164,5 @@ def score(trace, params, cancelled=lambda: False):
         outputs.append(dict(id=key, name=label, threshold=threshold, scored=len(values),
                             abstained=len(events) - len(values),
                             flagged=sum(x > threshold for x in values.values()),
-                            ranked=[dict(event_id=i, score=values[i]) for i in ranked[:24]]))
+                            ranked=_explain(model, graph, values, ranked[:24])))
     return dict(models=outputs, events=len(events), truncated=trace["truncated"], training=TRAINING)

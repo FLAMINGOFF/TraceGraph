@@ -94,6 +94,18 @@ def main():
         opened, = communicate(binary, home, [
             ("unlock", dict(case_id="Packaged", user="Test", password=secret))])
         assert opened["ok"]
+        current = dict(case_id=demo["case_id"],run_id=graph["run_id"])
+        history, scopes, hypotheses, center, doc, notebook = communicate(binary, home, [
+            ("history", demo), ("identities", demo), ("hypotheses", demo), ("center", current),
+            ("knowledge", dict(**current,title="Local reference", text="File review for trace investigators")),
+            ("journal", dict(**current, command="run",steps=[dict(type="summary"), dict(type="gaps")]))])
+        assert history["states"] and scopes["nodes"] and hypotheses["hypotheses"]
+        assert center["verified"] and len(center["dna"])==64 and len(notebook["outputs"])==2
+        reply, bench = communicate(binary, home, [
+            ("consult",dict(**current, question="Which file was read?")), ("lab",dict(algorithm="sage"))])
+        assert reply["verified"] and reply["documents"][0]["id"] == doc["id"]
+        assert bench["graphs"] == 80 and 0 <= bench["pooled"]["f1"] <= 1
+    print("PASS historical states, identities, hypotheses, evidence, local retrieval, notebook and lab")
     print("PASS protected team, signed package, counterfactual, models and timeline")
     print("PASS packaged IPC, Parquet/DuckDB, EVTX, evidence, YAML, GNN, offline Q&A, archive and reports")
 

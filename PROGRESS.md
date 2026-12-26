@@ -1,5 +1,15 @@
 # TraceGraph 实测记录
 
+## 3.0.0 桌面测试版
+
+2.1 至 3.0 范围见[任务表](TASKS.md)。保留 2.0 及更早版本在下文的历史记录。
+
+- Linux x86_64、Python 3.12。本地在构建依赖以外启用 NumPy 与 coverage，运行 `python3 -m coverage run --branch --source=tracegraph -m unittest discover -s tests -v` 和 `python3 -m coverage report`。160 项通过，语句与分支合计覆盖率 84%。14 组回放、11 项身份测试、3 项 Rust 测试通过。CLI 在禁用 site-packages 时运行演示和合成基准成功。
+- 先用 2.0 引擎创建加密的五条记录，再用 3.0 解锁。禁用完整归档读取后仍可查到全部五条。测试覆盖分页边界、不同字节对齐、密文页替换、缺失筛选块、会话撤权与旧快照回查。
+- 在 333,939 条真实记录上，解锁后第一次取一条耗时 13.24 毫秒，不同编号片段 50 次 P95 为 334.55 毫秒。保护成本 33.60 秒，解锁 9.29 秒。[实测方法与局限](docs/V3.md)。
+- GraphSAGE 固定合成集 F1 从 0.5153 提升至 0.5991，召回率从 95% 降至 83.13%。新增 160 图确认集 F1 从 0.5121 提升至 0.6022。100 对独立评审任务已准备，人工票数为 0。[评估方法](docs/RESEARCH.md)。
+- `python3 tools/verify_collaboration.py` 和 `python3 tools/verify_network.py` 在 Linux 通过。同机双客户端验证双向 TLS、笔记、权限和撤权。桌面 Chromium 流程使用真实 Python 引擎，文件选择框由测试桥代替。模型调用只验证模拟响应和本地回退。尚无跨设备、真实模型载入或发布签名验证。
+
 ## 2.0.0 桌面测试版
 
 1.1 至 2.0 合并开发。保留旧版查询、案件和合成演示。版本范围见[任务表](TASKS.md)。

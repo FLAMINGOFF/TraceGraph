@@ -7,7 +7,9 @@ const MAX_BYTES: u64 = 1 << 20;
 const BAD: &str = "INVALID_REPLAY";
 
 fn valid(model: &Value) -> bool {
-    if model.as_object().map(|o| o.len()) != Some(3) || model["version"] != 1 {
+    if model.as_object().map(|o| o.len()) != Some(3)
+        || (model["version"] != 1 && model["version"] != 2)
+    {
         return false;
     }
     let Some(run) = model["run"].as_str() else {
@@ -114,6 +116,10 @@ mod tests {
     fn reject_non_camera_data() {
         let mut data =
             json!({"run":"a".repeat(64),"version":1,"frames":[[0,0.5,0.6,1,-1,1,2,0,0]]});
+        assert!(valid(&data));
+        data["version"] = json!(3);
+        assert!(!valid(&data));
+        data["version"] = json!(2);
         assert!(valid(&data));
         data["frames"][0][0] = json!(123);
         assert!(!valid(&data));

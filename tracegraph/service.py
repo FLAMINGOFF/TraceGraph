@@ -12,6 +12,9 @@ import tempfile
 from . import cases, demo, graph, store, vault, locker
 from .adapters import canonical
 
+WORKBENCH = ("center", "consult", "journal", "clusters")
+SCOPE = ("history", "identities", "hypotheses")
+WITH_RUN = ("rerun", "export", "analyze", "compare", "ask", "models", "counterfactual", "sign", *WORKBENCH)
 QUERY_KEYS = ("seed", "start", "end", "direction", "strict", "max_hops", "max_events", "max_edges")
 
 
@@ -86,13 +89,23 @@ def dispatch(root, method, params, cancelled=lambda: False):
         known = {e["case_id"].casefold() for e in secure}
         plain = [r for r in _cases(root)["cases"] if r["case_id"].casefold() not in known]
         return {"cases": sorted(secure + plain, key=lambda r: (-r["updated"], r["case_id"]))}
+    if method in ("lab", "lab_export"):
+        from . import lab
+        if method == "lab_export":
+            if Path(params["path"]).resolve().is_relative_to(root.resolve()):
+                raise ValueError("INVALID_EXPORT_LOCATION")
+            return lab.export(params, cancelled)
+        return lab.experiment(params, cancelled)
+    if method == "redact":
+        from .desk import redact
+        return redact(params.get("text"))
     if method == "verify":
         from .proof import verify
         return verify(params["path"], params.get("fingerprint"), params.get("originals", ()))
     case = demo.CASE if method == "demo" else params.get("case_id")
-    other = params.get("other_case_id") if method == "compare" else None
+    other = params.get("other_case_id") if method in ("compare", "clusters") else None
     store._case(root, case)
-    if method == "compare":
+    if method in ("compare", "clusters"):
         store._case(root, other)
         if case.casefold() == other.casefold():
             raise ValueError("SAME_CASE")
@@ -115,15 +128,21 @@ def dispatch(root, method, params, cancelled=lambda: False):
             owner, role = None, None
             for name in sorted((i for i in (case, other) if i), key=str.casefold):
                 if not locker.exists(root, name):
+                    if params.get("_require_protected"):
+                        raise ValueError("NOT_PROTECTED")
                     if name == case and method in locker.TEAM:
                         raise ValueError("NOT_PROTECTED")
                     continue
-                action = method if name == case else "search"
+                action = method if name == case else "manifest"
+                if action == "journal" and params.get("command") == "save":
+                    action = "journal_save"
                 if action == "lock" and not locker._session(root, case):
                     return {"ok": True}
                 if action == "lock":
                     stack.callback(locker._session, root, case, clear=True)
                 temp, state, actor = stack.enter_context(locker.opened(root, name, params, action, cancelled))
+                if "page_result" in actor:
+                    return actor["page_result"]
                 roots[name] = temp
                 if name == case:
                     owner, role = actor["user"], actor["role"]
@@ -149,7 +168,7 @@ def _run_action(root, identity_root, other_root, user, method, params, cancelled
     if method != "remove" and method not in locker.READ_ONLY:
         sid = result.get("snapshot_id") or params.get("snapshot_id") or store.current(root, case)
         run_id = result.get("run_id")
-        if not run_id and method in ("export", "ask", "analyze", "compare", "counterfactual", "models", "sign"):
+        if not run_id and method in WITH_RUN:
             run_id = params.get("run_id")
         detail = ""
         if method == "transfer":
@@ -158,14 +177,23 @@ def _run_action(root, identity_root, other_root, user, method, params, cancelled
             detail = result["raw_digest"]
         elif method == "diff":
             detail = params["other_snapshot_id"]
-        elif method == "compare":
+        elif method in ("compare", "clusters"):
             detail = result["other_snapshot_id"]
         elif method == "sign":
             detail = result["receipt"]
         elif method in ("analyze", "scan") and params.get("rules"):
             detail = digest(params["rules"])
         elif method == "counterfactual":
-            detail = digest({k: params.get(k) for k in ("exclude", "host_offsets", "strict", "rank")})
+            detail = digest({k: params.get(k) for k in ("exclude", "host_offsets", "strict", "rank", "edits")})
+        elif method in SCOPE:
+            detail = digest({k: params[k] for k in ("host", "at", "compare_at", "start", "end", "exclude",
+                            "exclude_sources", "custom", "bins", "limit") if k in params})
+        elif method == "knowledge":
+            detail = result["id"]
+        elif method == "journal":
+            detail = result["digest"]
+        elif method == "annotate":
+            detail = digest([params["event_id"], params["vote"], params["reason"]])
         cases.record(root, case, method, sid, run_id, detail, user=user)
     return result
 
@@ -222,6 +250,15 @@ def _dispatch(root, method, params, cancelled, identity_root, other_root, user):
         raise ValueError('RULESET_CHANGED')
     if method in ("rerun", "export", "continue", "reconcile", "counterfactual", "sign"):
         store.verify_index(root, case, sid)
+    if method in ("review", "annotate"):
+        from .labels import review
+        return review(root, case, sid, user, method, params)
+    if method == "playback":
+        from .desk import playback
+        return playback(root, case, params, cancelled)
+    if method == "knowledge":
+        from .consult import knowledge
+        return knowledge(root, case, params)
     if method == "manifest":
         return info
     if method == "reconcile":
@@ -231,6 +268,10 @@ def _dispatch(root, method, params, cancelled, identity_root, other_root, user):
         db.set_progress_handler(lambda: int(cancelled()), 2000)
         if cancelled():
             raise ValueError('CANCELLED')
+        if method in SCOPE:
+            from . import history, identities, hypotheses
+            return {"history": history, "identities": identities, "hypotheses": hypotheses}[method].evaluate(
+                db, params, cancelled)
         if method == 'timeline':
             from .cloud import timeline
             return timeline(db, cancelled=cancelled, **{k: params[k] for k in
@@ -248,7 +289,7 @@ def _dispatch(root, method, params, cancelled, identity_root, other_root, user):
                 "SELECT DISTINCT rule FROM edges WHERE src=? OR dst=? ORDER BY rule", (key, key))]
             ev['issues'] = [row[0] for row in db.execute("SELECT code FROM issues WHERE event_id=?", (key,))]
             return ev
-        if method in ("rerun","export","continue","compare","analyze","ask","models","counterfactual","sign"):
+        if method in WITH_RUN or method == "continue":
             record = _run(root, case, sid, params['run_id'])
             query = record["query"]
             if method == 'continue':
@@ -258,9 +299,18 @@ def _dispatch(root, method, params, cancelled, identity_root, other_root, user):
         else:
             raise ValueError('INVALID_METHOD')
         result = graph.trace(db, **query)
-        if method in ("rerun","export","analyze","compare","ask","models","counterfactual","sign"):
+        if method in WITH_RUN:
             if record['result_digest'] != digest(result):
                 raise ValueError("SNAPSHOT_CHANGED")
+            if method in WORKBENCH:
+                from . import desk, consult
+                if method == "center":
+                    return desk.center(root, case, sid, info, db, result, cancelled)
+                if method == "consult":
+                    return consult.consult(root, case, params, result, query, db, cancelled)
+                if method == "clusters":
+                    return desk.clusters(other_root, params["other_case_id"], result, cancelled)
+                return desk.journal(root, case, sid, user, params, result, query, db, cancelled)
             if method == "counterfactual":
                 from .scenarios import evaluate
                 return evaluate(db, result, query, params, cancelled)
@@ -277,7 +327,7 @@ def _dispatch(root, method, params, cancelled, identity_root, other_root, user):
                     from .custody import sign
                     return sign(root, identity_root, user, params, record, result, cancelled, brief)
                 return export(root, params, record, result, brief=brief)
-            if method == "compare":
+            if method in ("compare", "clusters"):
                 other = params['other_case_id']
                 store._case(other_root, other)
                 return cases.compare(other_root, case, other, result, cancelled)

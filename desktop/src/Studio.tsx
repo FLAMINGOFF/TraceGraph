@@ -6,51 +6,62 @@ import {
   eventTitle, opInfo, relation, time, utc,
 } from './model'
 
-type Tools = {
-  refCase: CaseRef; current: CaseItem; trace: Trace; seed: EventRow; active: EventRow
-  query: Params; view: View; masked: boolean; t: Translate; inspect: (id:string)=>void
-}
-type Tab = 'events'|'scenario'|'models'|'proof'
-
-function labeler({trace,view,masked}:Tools) {
-  const byId = new Map([...trace.events,...trace.context].map(e=>[e.id,e]))
-  const labels = new Map<string,string>()
-  return (id:string)=>{
-    const event = byId.get(id)
-    if(event){
-      const row = view(event)
-      return abbreviated(eventTitle(row),25)+' · '+abbreviated(row.origin_id,14)
-    }
-    if(!labels.has(id))labels.set(id,'Δ'+(labels.size+1))
-    return masked ? labels.get(id)! : abbreviated(id,30)
-  }
-}
-
-function Metrics({values}:{values:[string,number|string][]}) {
-  return <div className="metrics">{values.map(([name,value])=>
-    <div key={name}><strong>{value}</strong><small>{name}</small></div>)}</div>
-}
+import {BookOpen, Clock3, FileCheck2, FlaskConical, GitFork, History, Link2, MessagesSquare, Network, ShieldHalf, Tags} from 'lucide-react'
+import {Metrics,Tools,labels as labeler} from './Desk'
+import {StateView,EntityView,Theories} from './Investigate'
+import {Center,Replay,Privacy,Cluster} from './Provenance'
+import {Journal,Consult} from './Journal'
+import {Lab,Review} from './Research'
 
 export default function Studio(props:Tools) {
   const {t,refCase,trace}=props
-  const [tab,choose]=useState<Tab>('events')
-  const tabs=[
-    ['events', Layers3, t('跨源时间线','Timeline')],
-    ['scenario', GitCompareArrows, t('反事实分析','What if')],
-    ['models', Radar, t('异常模型','Anomaly models')],
-    ['proof', Fingerprint, t('签名与核验','Sign & verify')],
+  const groups=[
+    {caption:t('调查','Investigate'), tools:[
+      ['events', Layers3, t('跨源时间线','Timeline'),CrossSource],
+      ['state', Clock3, t('历史状态','Time travel'),StateView],
+      ['entities',Network,t('身份与资产','Entities'),EntityView],
+      ['theories',GitFork,t('竞争假设','Hypotheses'),Theories],
+      ['scenario', GitCompareArrows, t('反事实沙箱','Sandbox'),Scenario],
+      ['cluster',Link2,t('跨案聚类','Case clusters'),Cluster],
+    ]},
+    {caption:t('分析与研究','Research'),tools:[
+      ['consult',MessagesSquare,t('知识问答','Consult'),Consult],
+      ['journal',BookOpen,t('工作流笔记','Notebook'),Journal],
+      ['models', Radar, t('异常模型','Anomaly models'),Models],
+      ['lab',FlaskConical,t('研究实验室','Experiments'),Lab],
+      ['review',Tags,t('独立标注','Label review'),Review],
+    ]},
+    {caption:t('证据管理','Evidence'),tools:[
+      ['center', FileCheck2,t('证据中心','Evidence center'),Center],
+      ['audit',History,t('调查回放','Replay'),Replay],
+      ['privacy',ShieldHalf,t('隐私检查','Privacy'),Privacy],
+      ['proof', Fingerprint, t('签名与核验','Sign & verify'),Proof],
+    ]},
   ] as const
+  const tabs=[...groups[0].tools,...groups[1].tools,...groups[2].tools]
+  type Tab=typeof tabs[number][0]
+  const [tab,choose]=useState<Tab>('events')
+  const [visited,remember]=useState<Tab[]>(['events'])
+  const active=tabs.find(([id])=>id===tab)!
   return <div className="studio">
-    <div className="segment tabs">{tabs.map(([id,Icon,label])=><button key={id} data-action={'studio-'+id}
-      aria-pressed={tab===id} onClick={()=>choose(id)}><Icon/>{label}</button>)}</div>
-    <div className="trail"><b>{refCase.case_id}</b><ChevronRight/>
-      {t('快照','Snapshot')} <code>{refCase.snapshot_id.slice(0,10)}</code><ChevronRight/>
-      {t('查询','Run')} <code>{trace.run_id.slice(0,10)}</code>
+    <div className="deskMenu" role="navigation" aria-label={t('工作台视图','Views')}>
+      {groups.map(g=><div key={g.caption}><h3>{g.caption}</h3>
+        {g.tools.map(([id,Icon,label])=><button key={id} data-action={'studio-'+id}
+          aria-pressed={tab===id} onClick={()=>{if(!visited.includes(id))remember([...visited,id]);choose(id)}}>
+          <Icon/>{label}</button>)}
+      </div>)}
     </div>
-    {tab==='events' && <CrossSource {...props}/>}
-    {tab==='scenario' && <Scenario {...props}/>}
-    {tab==='models' && <Models {...props}/>}
-    {tab==='proof' && <Proof {...props}/>}
+    <div className="deskMain">
+      <div className="trail"><b>{refCase.case_id}</b><ChevronRight/>
+        {t('快照','Snapshot')} <code>{refCase.snapshot_id.slice(0,10)}</code><ChevronRight/>
+        {t('查询','Run')} <code>{trace.run_id.slice(0,10)}</code>
+        <div className="flex"/><span className="badge">{props.masked?t('已遮盖','Masked'):t('本地显示','Local view')}</span>
+      </div>
+      {tabs.map(([id,,,Panel])=>visited.includes(id)&&<div className="deskPane" key={id} hidden={id!==tab}>
+        <h2>{active[2]}</h2>
+        <Panel {...props}/>
+      </div>)}
+    </div>
   </div>
 }
 
@@ -128,12 +139,18 @@ function Scenario(props:Tools) {
   const [strict,toggle]=useState(query.strict), [exclude,drop]=useState<string[]>([])
   const [host,choose]=useState(0), [shift,adjust]=useState('')
   const [rank,ranked]=useState(true), [pending,wait]=useState(false)
+  const [changes,patch]=useState<Record<string,{dt:string,op:string}>>({})
+  const edits = Object.entries(changes).flatMap(([id,item])=>{
+    const source=trace.events.find(e=>e.id===id)
+    if(!source||exclude.includes(id)||(!item.op&&!Number(item.dt)))return []
+    return [{event_id:id,t:Number(item.dt)?source.t+Number(item.dt):undefined,op:item.op||undefined}]
+  })
   const [diff,display]=useState<Diff>(), [error,fail]=useState('')
   const hosts=Array.from(new Map(trace.events.map(e=>[e.host,view(e).host])))
   const run=async()=>{
     display(undefined);fail('');wait(true)
     try{
-      display(await call('counterfactual',{...refCase,run_id:trace.run_id,strict,rank,exclude,
+      display(await call('counterfactual',{...refCase,run_id:trace.run_id,strict,rank,exclude,edits,
         host_offsets:Number(shift)?{[hosts[host][0]]:Number(shift)}:undefined}))
     }catch(err){fail(codeOf(err))}
     finally{wait(false)}
@@ -148,6 +165,21 @@ function Scenario(props:Tools) {
               disabled={exclude.length>=128&&!exclude.includes(e.id)}
               onChange={ev=>drop(ev.target.checked?[...exclude,e.id]:exclude.filter(id=>id!==e.id))}/>{label(e.id)}</label>)}</div>
         </details>
+        <details className="clock"><summary>{t('修改临时副本','Edit sandbox')} · {edits.length} / 32</summary>
+          <p className="muted">{t('时间偏移为整数微秒。已移除的记录跳过编辑。','Offset in whole microseconds. Excluded events skip edits.')}</p>
+          <div className="choiceList">{trace.events.filter(e=>!exclude.includes(e.id)).map((e,i)=>{
+            const item=changes[e.id]??{dt:'',op:''}
+            const update=(props:Partial<typeof item>)=>patch({...changes,[e.id]:{...item,...props}})
+            return <div className="editBox" key={i}>
+              <span>{label(e.id)}</span>
+              <div className="inline"><input type="number" step="1" data-action="offset-event" aria-label={t('事件偏移','Event shift')}
+                placeholder="Δ μs" min={-86400000000} max={86400000000} value={item.dt} onChange={x=>update({dt:x.target.value})}/>
+              {['read','partial','replace'].includes(e.op)&&<select value={item.op} aria-label={t('动作','Operation')} onChange={x=>update({op:x.target.value})}>
+                <option value="">{opInfo(e.op,t).label}</option>
+                {['read','partial','replace'].filter(op=>op!==e.op).map(op=><option key={op} value={op}>{opInfo(op,t).label}</option>)}</select>}
+              </div></div>
+          })}</div>
+        </details>
         <div className="fields">
           <label>{t('校正主机','Adjust host')}<select value={host} onChange={e=>choose(Number(e.target.value))}>
             {hosts.map(([,name],i)=><option key={i} value={i}>{name}</option>)}</select></label>
@@ -158,7 +190,7 @@ function Scenario(props:Tools) {
           {t('仅保留严格关联','Strict links only')}</label>
         <label className="tick"><input type="checkbox" checked={rank} onChange={e=>ranked(e.target.checked)}/>
           {t('逐个移除事件并计算影响','Rank individual removals')}</label>
-        <button className="primary" data-action="trial">{pending?<Loader2 className="spin"/>:<GitCompareArrows/>}
+        <button className="primary" data-action="trial" disabled={edits.length>32}>{pending?<Loader2 className="spin"/>:<GitCompareArrows/>}
           {t('对比查询结果','Compare outcomes')}</button>
       </fieldset>
       {error&&<p className="warning" role="alert">{error}</p>}
@@ -186,7 +218,7 @@ function Scenario(props:Tools) {
   </div>
 }
 
-type Model = {id:string;name:string;scored:number;abstained:number;threshold:number;flagged:number;ranked:{event_id:string;score:number}[]}
+type Model = {id:string;name:string;scored:number;abstained:number;threshold:number;flagged:number;ranked:{event_id:string;score:number;explanation?:string;delta?:number}[]}
 type Scores = {training:string;truncated:boolean;events:number;models:Model[]}
 function Models(props:Tools){
   const {refCase,t,trace,inspect}=props,label=labeler(props)
@@ -210,8 +242,8 @@ function Models(props:Tools){
         </button>)}</div>
         {model&&<div data-testid="scores">
           <Metrics values={[[t('已评分','Scored'),model.scored],[t('未评分','Abstained'),model.abstained],[t('阈值','Threshold'),model.threshold.toFixed(2)]]}/>
-          <div className="ledger">{model.ranked.map(({event_id,score},i)=><button key={i} className="lineItem" onClick={()=>inspect(event_id)}>
-            <span>{label(event_id)}</span><meter min={0} max={100} value={score}/>
+          <div className="ledger"><p className="muted">{t('Δ 展示替换此节点动作后的得分差，反映模型敏感度。','Δ shows the score difference after substituting this action. It measures model sensitivity.')}</p>{model.ranked.map(({event_id,score,explanation,delta},i)=><button key={i} className="lineItem" onClick={()=>inspect(event_id)}>
+            <span>{label(event_id)}{explanation&&<small>{explanation}</small>}</span><meter min={0} max={100} value={score}/>
             <code className={score>model.threshold?'warning':'linked'}>{score.toFixed(2)}</code><ChevronRight/>
           </button>)}</div>
         </div>}

@@ -54,3 +54,10 @@ build/
 .identities/
 coverage.xml
 .coverage.*
+*.crt
+*.srl
+/review-study/
+review.json
+private.json
+policy.json
+positives.bin

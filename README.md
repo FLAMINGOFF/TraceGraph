@@ -2,13 +2,13 @@
 
 本地离线的事件溯源与依赖图调查工作台。用一条已知事件定位可能的上游输入，或追踪后续影响，再回到原始日志逐行核对。仅用于已获授权的离线数据。
 
-![TraceGraph 2.0 实测，按主机分区回放合成演示案件](docs/figures/orbit-v2.png)
+![TraceGraph 3.0 实测，查看合成演示案件的身份与资产关联](docs/figures/entities-v3.png)
 
-**2.0.0 桌面测试版** · [使用手册](docs/WORKBENCH.md) · [构建与验证](docs/DESKTOP.md) · [验收记录](PROGRESS.md) · [设计文档](docs/DESIGN.md) · [变更范围](TASKS.md)
+**3.0.0 桌面测试版** · [3.0 调查指南](docs/V3.md) · [使用手册](docs/WORKBENCH.md) · [构建与验证](docs/DESKTOP.md) · [验收记录](PROGRESS.md) · [设计文档](docs/DESIGN.md) · [变更范围](TASKS.md)
 
 面向受信任工作站上的个人与小组。支持中英文、深浅主题、二维图与三维主机图。测试安装包未使用发布者证书签名或 Apple 公证。首次使用建议先打开内置演示，使用真实数据前先阅读[加密与协作边界](docs/TEAM.md)。
 
-[2.0.0 安装包](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51870813526)提供 Apple Silicon、Windows x64 和 Linux x64 测试版，工作流保留 14 天。三端[独立试装](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51872045898)均通过。下载后解压 ZIP，核对[文件摘要](PROGRESS.md)。过期后可按构建说明重新生成。
+3.0 增加[分页加密搜索](docs/V3.md)、[历史状态、身份图和竞争假设](docs/HISTORY.md)、证据中心、调查回放、知识问答、跨案聚类、工作流笔记和隐私检查。可按需单独配置[多客户端协作](docs/NETWORK.md)。[研究实验室](docs/RESEARCH.md)提供模型曲线、独立复核与误报分析。
 
 ## 调查工作流
 
