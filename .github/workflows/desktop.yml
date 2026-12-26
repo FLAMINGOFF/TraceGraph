@@ -9,6 +9,8 @@ on:
       - 'native/**'
       - 'tools/verify_operations.py'
       - 'tools/release_guard.py'
+      - 'tools/platform_release.py'
+      - 'tests/test_v6release.py'
       - 'tracegraph/**'
       - 'requirements*.txt'
       - 'tools/*engine*.py'

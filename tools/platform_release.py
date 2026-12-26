@@ -138,7 +138,9 @@ def _cache(feed, root, public, floor, platform, temp, same=None):
                 manifest=proof.digest(incoming / "release.json"))
     folder, path = _slot(root, item, platform)
     require(path.name == body["file"])
-    with (incoming / path.name).open("rb") as package:
+    # Windows requires write access to flush the staged copy. Never open the
+    # original feed for writing. Do not truncate or modify verified bytes.
+    with (incoming / path.name).open("r+b") as package:
         os.fsync(package.fileno())
     _sync(incoming)
     if not folder.exists():
