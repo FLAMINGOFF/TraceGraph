@@ -1,6 +1,6 @@
 # TraceGraph 桌面端构建与复核
 
-版本 1.0.0。按目标系统分别构建。源码开发需要 Python 3.12、Node.js 22、npm、稳定版 Rust 和 [Tauri 2 本机编译依赖](https://v2.tauri.app/start/prerequisites/)。安装包内置引擎，运行时使用本机 WebView。开发时下载依赖需要网络。
+版本 2.0.0。按目标系统分别构建。源码开发需要 Python 3.12、Node.js 22、npm、稳定版 Rust 和 [Tauri 2 本机编译依赖](https://v2.tauri.app/start/prerequisites/)。安装包内置引擎，运行时使用本机 WebView。开发时下载依赖需要网络。
 
 ## 在仓库根目录构建
 
@@ -50,11 +50,11 @@ macOS 只读挂载磁盘映像，将应用复制到临时目录，弹出映像�
 
 ## 旧案和混合来源复核
 
-在仓库根目录使用安装了 requirements.txt 的 Python。第一个参数为本机桌面安装目录内的引擎。只使用可信的本地二进制文件和源码。可选的 `--legacy` 会在指定目录执行 0.1 版命令行。可使用 [ee23750](https://github.com/FLAMINGOFF/TraceGraph/tree/ee237503ac8e548dddede728853c6bb644bbad44) 的完整源码副本。
+在仓库根目录使用安装了 requirements.txt 的 Python。第一个参数为本机桌面安装目录内的引擎。只使用可信的本地二进制文件和源码。可选的 `--legacy` 会在指定目录执行 0.1 或 1.0 版命令行。可使用 [ee23750](https://github.com/FLAMINGOFF/TraceGraph/tree/ee237503ac8e548dddede728853c6bb644bbad44) 的完整源码副本。
 
 ```text
 python3 tools/verify_upgrade.py <引擎路径>
-python3 tools/verify_upgrade.py <引擎路径> --legacy <0.1 版源码根目录>
+python3 tools/verify_upgrade.py <引擎路径> --legacy <旧版源码根目录>
 ```
 
 第一项在新的临时目录里导入九种合成来源，检查九条证据、PCAP 详情、精简报告、加密还原、列存对账和原查询重放。第二项另用旧版建立演示案及五行测试案，确保旧版查询可以原样重放。将测试案时钟调整两秒，核对五条变更且无新增和删除。随后把两个版本的快照一起加密、还原，再重放旧查询。Linux 下冻结引擎子进程的 PATH 指向空路径。宿主本身仍安装了开发工具。
@@ -64,3 +64,12 @@ python3 tools/verify_upgrade.py <引擎路径> --legacy <0.1 版源码根目录>
 此工作流只生成验收构建。Git 提交归属、安装包哈希、平台签名与公证是不同的检查。仓库内没有配置开发者证书、私钥或自动发布。核对下载文件时，在 macOS 使用 `shasum -a 256 文件路径`，Linux 使用 `sha256sum 文件路径`，Windows PowerShell 使用 `Get-FileHash -Algorithm SHA256 -LiteralPath 文件路径`。与[验收记录](../PROGRESS.md)中对应平台的安装文件摘要比对。Actions 下载的 ZIP 外层另有摘要，应先解压再比对。
 
 正式分发前需在授权环境使用发布者证书重新构建并验证安装程序和内置可执行文件，完成 Apple 公证。重新签名后需重新记录文件摘要并复测。请保留系统安全检查。如果系统无法验证发布者，当前版本可在受信任的开发环境中从源码构建。未完成的检查列在 [TASKS.md](../TASKS.md)。
+
+## 单独进行发布者签名
+
+默认构建及 Actions 只生成测试包。签名由已配置的可信本地发行机执行，需自行具有相应证书或密钥使用权。按上文构建并测试引擎、安装前端依赖，移走旧的同类安装包后，在仓库根目录运行 `python tools/distribute.py --sign`。工具不上传发行版本。缺少配置、验证失败或产物不唯一时退出。只有无凭据时拒绝执行的路径在本次验收中实测。
+
+- macOS 按 [Tauri 签名指引](https://v2.tauri.app/distribute/sign/macos/)配置钥匙串和 APPLE_SIGNING_IDENTITY。使用 APPLE_ID、APPLE_PASSWORD、APPLE_TEAM_ID 或 APPLE_API_KEY、APPLE_API_KEY_PATH、APPLE_API_ISSUER 供公证使用。构建后校验应用签名、公证票据和系统评估。公证需要向 Apple 提交软件。另行在干净设备验证 DMG。
+- Windows 按 [Tauri 签名指引](https://v2.tauri.app/distribute/sign/windows/)准备证书存储和签名工具。配置 TRACEGRAPH_CERT_THUMBPRINT 和 TRACEGRAPH_TIMESTAMP_URL 指向受信任证书及 HTTPS 时间戳服务。使用 SignTool 验证生成的 NSIS 安装包与主程序。
+- Linux 通过 TRACEGRAPH_GPG_FINGERPRINT 指定 GnuPG 完整指纹，生成并验证 DEB 旁的独立签名。接收端另行确认公钥指纹。
+- 不要把证书、口令、密钥、签名服务配置或个人信息存入仓库。核对签名者和嵌入组件后再进行发行审批。报告签名不能代替应用签名。

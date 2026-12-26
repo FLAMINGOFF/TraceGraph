@@ -64,7 +64,22 @@ jobs:
           python -m venv "$RUNNER_TEMP/graph-env"
           "$RUNNER_TEMP/graph-env/bin/python" -m pip install numpy==2.3.5
           "$RUNNER_TEMP/graph-env/bin/python" -m unittest discover -s tests -p test_graph_index.py -v
+      - name: Run regression suite with branch coverage
+        if: runner.os == 'Linux'
+        run: |
+          python -m pip install --target "$RUNNER_TEMP/test-only" numpy==2.3.5 coverage==7.10.7
+          export PYTHONPATH="$RUNNER_TEMP/test-only"
+          python -m coverage run --branch --source=tracegraph -m unittest discover -s tests -v
+          python -m coverage report
+          python -m coverage xml -o "$RUNNER_TEMP/coverage.xml"
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: TraceGraph-regression-coverage
+          path: ${{ runner.temp }}/coverage.xml
+          retention-days: 14
       - run: python -m unittest discover -s tests -v
+        if: runner.os != 'Linux'
       - run: python tools/verify_replay.py
       - run: python -B tools/test_identity.py
       - run: python tools/build_engine.py

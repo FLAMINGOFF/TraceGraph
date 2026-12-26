@@ -78,6 +78,23 @@ def main():
             assert restored["snapshot_id"] == ref["snapshot_id"]
             replay, = communicate(binary,Path(another),[("rerun",run)])
             assert replay == trace
+        scenario, models, signed, line = communicate(binary, home, [
+            ("counterfactual", dict(**run, exclude=["e2"], rank=True)),
+            ("models", dict(case_id=demo["case_id"], run_id=graph["run_id"])),
+            ("sign", dict(**run, password=secret, path=str(home), brief=True, formats=["html"])),
+            ("timeline", dict(**ref, limit=10))])
+        assert scenario["removed"] == ["e1","e2"] and len(models["models"]) == 6
+        assert len(line["events"]) == 5
+        verified, protected = communicate(binary, home, [
+            ("verify", dict(path=str(home / signed["folder"]), fingerprint=signed["fingerprint"])),
+            ("protect", dict(**ref, confirm="Packaged", user="Test", password=secret))])
+        assert verified["trusted"] and protected["ok"]
+        assert not (home / "cases" / "Packaged").exists()
+        # Open the encrypted case in a fresh engine. Every job above ran without a user session.
+        opened, = communicate(binary, home, [
+            ("unlock", dict(case_id="Packaged", user="Test", password=secret))])
+        assert opened["ok"]
+    print("PASS protected team, signed package, counterfactual, models and timeline")
     print("PASS packaged IPC, Parquet/DuckDB, EVTX, evidence, YAML, GNN, offline Q&A, archive and reports")
 
 

@@ -1,7 +1,7 @@
 """Use the same case/query implementation from the CLI and the desktop sidecar."""
 from __future__ import annotations
 
-from contextlib import closing
+from contextlib import closing, ExitStack
 from hashlib import sha256
 import json
 import os
@@ -9,7 +9,7 @@ from pathlib import Path
 import sqlite3
 import tempfile
 
-from . import cases, demo, graph, store, vault
+from . import cases, demo, graph, store, vault, locker
 from .adapters import canonical
 
 QUERY_KEYS = ("seed", "start", "end", "direction", "strict", "max_hops", "max_events", "max_edges")
@@ -78,38 +78,99 @@ def _run(root, case, sid, run_id):
 def dispatch(root, method, params, cancelled=lambda: False):
     root = Path(root)
     if not isinstance(params, dict):
-        raise ValueError('INVALID_PARAMETERS')
-    case = demo.CASE if method == 'demo' else params.get('case_id')
-    other = params.get('other_case_id') if method == 'compare' else None
+        raise ValueError("INVALID_PARAMETERS")
+    root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    store._check_cancel(cancelled)
+    if method == "cases":
+        secure = locker.listings(root)
+        known = {e["case_id"].casefold() for e in secure}
+        plain = [r for r in _cases(root)["cases"] if r["case_id"].casefold() not in known]
+        return {"cases": sorted(secure + plain, key=lambda r: (-r["updated"], r["case_id"]))}
+    if method == "verify":
+        from .proof import verify
+        return verify(params["path"], params.get("fingerprint"), params.get("originals", ()))
+    case = demo.CASE if method == "demo" else params.get("case_id")
+    other = params.get("other_case_id") if method == "compare" else None
+    store._case(root, case)
+    if method == "compare":
+        store._case(root, other)
+        if case.casefold() == other.casefold():
+            raise ValueError("SAME_CASE")
+    if method in ("import", "poll"):
+        locations = ([entry[1] for entry in params["sources"]] if params.get("sources") else [params.get("path")])
+        if any(p is not None and Path(p).resolve().parent != root.resolve()
+               and Path(p).resolve().is_relative_to(root.resolve()) for p in locations):
+            raise ValueError("INVALID_SOURCE")
+    if method in ("sign", "export", "seal") and Path(params["path"]).resolve().is_relative_to(root.resolve()):
+        raise ValueError("INVALID_EXPORT_LOCATION")
     with cases.access(case, other):
         store._check_cancel(cancelled)
-        try:
-            result = _dispatch(root, method, params, cancelled)
-        except sqlite3.OperationalError:
-            store._check_cancel(cancelled)
-            raise
-        if method in ('demo','import','trace','continue','rerun','evidence','export','analyze',
-                      'ask','compare','diff','restore','seal','scan','transfer','attest'):
-            sid = result.get('snapshot_id') or params.get('snapshot_id') or store.current(root, case)
-            run_id = result.get('run_id')
-            if not run_id and method in ('export','ask','analyze','compare'):
-                run_id = params.get('run_id')
-            detail = ''
-            if method == 'transfer':
-                detail = params['custodian']
-            elif method == 'evidence':
-                detail = result['raw_digest']
-            elif method == 'diff':
-                detail = params['other_snapshot_id']
-            elif method == 'compare':
-                detail = result['other_snapshot_id']
-            elif method in ('analyze','scan') and params.get('rules'):
-                detail = digest(params['rules'])
-            cases.record(root, case, method, sid, run_id, detail)
+        if method == "protect":
+            return locker.create(root, case, params, cancelled)
+        if method == "import" and ("user" in params or "password" in params):
+            return locker.create(root, case, params, cancelled,
+                                 lambda temp, user: _run_action(temp, root, root, user, method, params, cancelled))
+        with ExitStack() as stack:
+            roots = {case: root, other: root}
+            owner, role = None, None
+            for name in sorted((i for i in (case, other) if i), key=str.casefold):
+                if not locker.exists(root, name):
+                    if name == case and method in locker.TEAM:
+                        raise ValueError("NOT_PROTECTED")
+                    continue
+                action = method if name == case else "search"
+                if action == "lock" and not locker._session(root, case):
+                    return {"ok": True}
+                if action == "lock":
+                    stack.callback(locker._session, root, case, clear=True)
+                temp, state, actor = stack.enter_context(locker.opened(root, name, params, action, cancelled))
+                roots[name] = temp
+                if name == case:
+                    owner, role = actor["user"], actor["role"]
+                    if method in locker.TEAM:
+                        return locker.team_call(temp, state, actor, method, params)
+            result = _run_action(roots[case], root, roots[other], owner, method, params, cancelled)
+            if owner and method == "poll" and result["state"] in ("idle", "partial"):
+                actor["unchanged"] = True
+            if role == "viewer" and method == "evidence":
+                result.pop("raw", None)
+            return result
+
+
+def _run_action(root, identity_root, other_root, user, method, params, cancelled):
+    case = demo.CASE if method == "demo" else params.get("case_id")
+    try:
+        result = _dispatch(root, method, params, cancelled, identity_root, other_root, user)
+    except sqlite3.OperationalError:
+        store._check_cancel(cancelled)
+        raise
+    if method == "poll" and result.get("state") not in ("imported", "rotated"):
         return result
+    if method != "remove" and method not in locker.READ_ONLY:
+        sid = result.get("snapshot_id") or params.get("snapshot_id") or store.current(root, case)
+        run_id = result.get("run_id")
+        if not run_id and method in ("export", "ask", "analyze", "compare", "counterfactual", "models", "sign"):
+            run_id = params.get("run_id")
+        detail = ""
+        if method == "transfer":
+            detail = params["custodian"]
+        elif method == "evidence":
+            detail = result["raw_digest"]
+        elif method == "diff":
+            detail = params["other_snapshot_id"]
+        elif method == "compare":
+            detail = result["other_snapshot_id"]
+        elif method == "sign":
+            detail = result["receipt"]
+        elif method in ("analyze", "scan") and params.get("rules"):
+            detail = digest(params["rules"])
+        elif method == "counterfactual":
+            detail = digest({k: params.get(k) for k in ("exclude", "host_offsets", "strict", "rank")})
+        cases.record(root, case, method, sid, run_id, detail, user=user)
+    return result
 
 
-def _dispatch(root, method, params, cancelled):
+def _dispatch(root, method, params, cancelled, identity_root, other_root, user):
     root = Path(root)
     if not isinstance(params, dict):
         raise ValueError("INVALID_PARAMETERS")
@@ -124,6 +185,11 @@ def _dispatch(root, method, params, cancelled):
         if case.lower() == demo.CASE.lower():
             raise ValueError('DEMO_READ_ONLY')
         return vault.restore(root, case, params, cancelled)
+    if method == "poll":
+        if case.lower() == demo.CASE.lower():
+            raise ValueError("DEMO_READ_ONLY")
+        from .live import poll
+        return poll(root, case, params, cancelled)
     if method == "remove":
         return cases.remove(root, case, params)
     if method == "import":
@@ -132,7 +198,7 @@ def _dispatch(root, method, params, cancelled):
         sources = params.get('sources') or [(params['kind'], Path(params['path']))]
         return store.ingest(root, case, sources, build_graph=graph.build_graph, rules=graph.RULESET,
                             parquet=params.get("parquet"), cancelled=cancelled,
-                            **{k: params[k] for k in ('offset_us', 'uncertainty_us') if k in params})
+                            **{k: params[k] for k in ('offset_us', 'uncertainty_us', 'plugin') if k in params})
     sid = params.get("snapshot_id") or store.current(root, case)
     info = store.manifest(root, case, sid)
     if method == 'snapshots':
@@ -154,7 +220,7 @@ def _dispatch(root, method, params, cancelled):
         return vault.seal(root, case, sid, params, cancelled)
     if info["rules"] != graph.RULESET:
         raise ValueError('RULESET_CHANGED')
-    if method in ("rerun", "export", "continue", "reconcile"):
+    if method in ("rerun", "export", "continue", "reconcile", "counterfactual", "sign"):
         store.verify_index(root, case, sid)
     if method == "manifest":
         return info
@@ -165,6 +231,10 @@ def _dispatch(root, method, params, cancelled):
         db.set_progress_handler(lambda: int(cancelled()), 2000)
         if cancelled():
             raise ValueError('CANCELLED')
+        if method == 'timeline':
+            from .cloud import timeline
+            return timeline(db, cancelled=cancelled, **{k: params[k] for k in
+                            ('seed', 'start', 'end', 'limit', 'offset') if k in params})
         if method == 'scan':
             from .analytics import scan
             return scan(db, rules=params.get("rules"), offset=params.get("offset",0),
@@ -178,7 +248,7 @@ def _dispatch(root, method, params, cancelled):
                 "SELECT DISTINCT rule FROM edges WHERE src=? OR dst=? ORDER BY rule", (key, key))]
             ev['issues'] = [row[0] for row in db.execute("SELECT code FROM issues WHERE event_id=?", (key,))]
             return ev
-        if method in ("rerun","export","continue","compare","analyze","ask"):
+        if method in ("rerun","export","continue","compare","analyze","ask","models","counterfactual","sign"):
             record = _run(root, case, sid, params['run_id'])
             query = record["query"]
             if method == 'continue':
@@ -188,19 +258,32 @@ def _dispatch(root, method, params, cancelled):
         else:
             raise ValueError('INVALID_METHOD')
         result = graph.trace(db, **query)
-        if method in ("rerun","export","analyze","compare","ask"):
+        if method in ("rerun","export","analyze","compare","ask","models","counterfactual","sign"):
             if record['result_digest'] != digest(result):
                 raise ValueError("SNAPSHOT_CHANGED")
-            if method == "export":
+            if method == "counterfactual":
+                from .scenarios import evaluate
+                return evaluate(db, result, query, params, cancelled)
+            if method == "models":
+                from .research import score
+                return score(result, params, cancelled)
+            if method in ("sign", "export"):
                 from .report import export
-                return export(root, params, record, result)
+                brief = None
+                if params.get("brief") and params.get("event_ids") is None:
+                    from .assistant import answer, redacted_brief
+                    brief = redacted_brief(answer(result, {"question":"summary"}, query, db=db))
+                if method == "sign":
+                    from .custody import sign
+                    return sign(root, identity_root, user, params, record, result, cancelled, brief)
+                return export(root, params, record, result, brief=brief)
             if method == "compare":
                 other = params['other_case_id']
-                store._case(root, other)
-                return cases.compare(root, case, other, result, cancelled)
+                store._case(other_root, other)
+                return cases.compare(other_root, case, other, result, cancelled)
             if method == "ask":
                 from .assistant import answer
-                return answer(result, params, query)
+                return answer(result, params, query, db=db)
             if method == "analyze":
                 from .analytics import analyze
                 return analyze(db, result, rules=params.get('rules'), gnn=params.get('gnn', False),

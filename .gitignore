@@ -48,3 +48,9 @@ build/
 *.dmg
 *.exe
 *.deb
+*.tgreplay
+*.deb.asc
+.protected/
+.identities/
+coverage.xml
+.coverage.*

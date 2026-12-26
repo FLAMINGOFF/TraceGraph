@@ -30,16 +30,20 @@ COLUMNS = ("host", "actor", "op", "pid", "kind", "object", "origin_id")
 METADATA = ("event_id", "provider", "channel", "image", "parent_image", "target_filename",
             "action", "object_type", "event_type", "src_ip", "dest_ip", "src_port",
             "dest_port", "proto", "sensor", "signature", "severity", "category",
-            "record_id", "child_pid", "syscall")
+            "record_id", "child_pid", "syscall", "scope", "principal", "resource", "request",
+            "namespace", "phase", "stage", "container", "status", "reporter")
 FIELDS = {name: name for name in COLUMNS + METADATA}
 FIELDS.update(eventid="event_id", computer="host", processid="process_id", parentprocessid="parent_process_id",
               parentimage="parent_image",
               targetfilename="target_filename", sourceip="src_ip", destinationip="dest_ip",
               sourceport="src_port", destinationport="dest_port", protocol="proto", provider_name="provider")
 PRODUCTS = {
-    "windows": ("sysmon", "evtx"), "linux": ("auditd",), "aws": ("cloudtrail",),
+    "windows": ("sysmon", "evtx", "ad"), "linux": ("auditd",),
+    "aws": ("cloudtrail", "aws-vpc", "guardduty"), "kubernetes": ("k8s-pod", "k8s-audit"),
     **{n: (n,) for n in ("sysmon", "evtx", "auditd", "zeek", "suricata", "pcap",
-                          "cloudtrail", "azure", "gcp", "bro", "ecar", "replay")},
+                          "cloudtrail", "azure", "gcp", "bro", "ecar", "replay", "plugin",
+                          "ad", "aws-vpc", "guardduty", "gcp-vpc", "entra", "defender",
+                          "k8s-audit", "k8s-pod", "docker")},
 }
 _NAME = re.compile(r"[A-Za-z_][A-Za-z_0-9]{0,63}")
 _TAG = re.compile(r"attack\.(t[0-9]{4}(?:\.[0-9]{3})?)", re.I)
@@ -96,7 +100,7 @@ def _source(source):
              category in ("", "process_creation", "network_connection", "file_event"),
              "UNSUPPORTED_LOGSOURCE")
     if service in ("security", "sysmon"):
-        _require(product in ("windows", "sysmon", "evtx"), "UNSUPPORTED_LOGSOURCE")
+        _require(product in ("windows", "sysmon", "evtx", "ad"), "UNSUPPORTED_LOGSOURCE")
     if service == "auditd":
         _require(product in ("linux", "auditd"), "UNSUPPORTED_LOGSOURCE")
 

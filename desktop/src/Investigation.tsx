@@ -254,7 +254,7 @@ function Review({ trace, seed, t, request, lookup, view, inspect, spotlight, pat
 
 type Matches = { matches:{event_id:string;other_event_id:string;kind:string;t:number}[];truncated:boolean;other_snapshot_id:string }
 function Compare({ cases, request, t, lookup, view, inspect, openEvent }:Tools) {
-  const others = cases.filter(c=>c.case_id!==request.case_id)
+  const others = cases.filter(c=>!c.locked && c.case_id!==request.case_id)
   const [name, other] = useState(others[0]?.case_id || '')
   const [result, show] = useState<Matches>()
   const [busy, wait] = useState(false)
@@ -297,8 +297,11 @@ function Compare({ cases, request, t, lookup, view, inspect, openEvent }:Tools) 
   </>
 }
 
-type Reply = { answer:string; citations:string[]; mode:'offline'|'local'; available:boolean }
+type Reply = { answer:string; citations:string[]; mode:'offline'|'local'; available:boolean
+  brief?:{zh:string;en:string}; gaps?:string[]; scope?:{truncated:boolean;total:number}
+  timeline?:{event_id:string;t:number;op:string}[] }
 function Assistant({ request, t, lookup, view, inspect, masked }:Tools) {
+  const [wide,scope] = useState(false)
   const [question, edit] = useState('')
   const [model, enable] = useState(false)
   const [busy, wait] = useState(false)
@@ -309,14 +312,18 @@ function Assistant({ request, t, lookup, view, inspect, masked }:Tools) {
     try {
       const asked = question.trim()
       const requestedModel = model && !masked
-      const result: Reply = await call('ask',{...request,question:asked,language:t('zh','en'),model:requestedModel})
+      const result: Reply = await call('ask',{...request,snapshot_search:wide,question:asked,language:t('zh','en'),model:requestedModel})
       answer({...result, asked, requestedModel})
     } catch(err) { fail(codeOf(err)) }
     finally {wait(false)}
   }
   return <>
     <div className="paneHeading"><MessageSquareText/>{t('本地调查助手','Local assistant')}</div>
-    <p className="muted">{t('仅使用当前查询作答。点击引文返回证据核查，回答不会写入证据图。','Uses this query only. Follow citations to verify an answer. Replies never change the graph.')}</p>
+    <div className="segment tabs">
+      <button aria-pressed={!wide} disabled={busy} onClick={()=>{scope(false);answer(undefined)}}>{t('当前查询','This run')}</button>
+      <button aria-pressed={wide} disabled={busy} data-action="ask-wide" onClick={()=>{scope(true);answer(undefined)}}>{t('整个快照','Snapshot')}</button>
+    </div>
+    <p className="muted">{t('可指定 UTC 时间，如“2026-03-18 10:00-10:15”。点击引文核查证据。','Include a UTC window, e.g. 2026-03-18 10:00-10:15. Follow citations to verify.')}</p>
     <form onSubmit={e=>{e.preventDefault();if (question.trim()) void ask()}}>
       <label>{t('你的问题','Ask a question')}
         <textarea rows={3} required maxLength={500} data-action="question" value={question} onChange={e=>edit(e.target.value)}
@@ -338,10 +345,20 @@ function Assistant({ request, t, lookup, view, inspect, masked }:Tools) {
       <h3>{reply.asked}</h3>
       {reply.requestedModel && reply.mode !== 'local' && <p className="warning">{t('未连接模型，已使用内置回答。','Model unavailable. Showing a built-in answer.')}</p>}
       <p className="answer">{reply.answer}</p>
+      {reply.brief && <details className="clock"><summary>{t('调查简报','Investigation brief')} · {reply.scope?.total}</summary>
+        <p>{t(reply.brief.zh,reply.brief.en)}</p>
+        {reply.scope?.truncated && <p className="warning">{t('结果已截断','Results truncated')}</p>}
+        {reply.gaps?.length ? <small className="warning">{t('证据缺口','Evidence gaps')} · {reply.gaps.join(' · ')}</small>:null}
+        {reply.timeline?.map((row,i)=><button key={i} className="lineItem" onClick={()=>inspect(row.event_id)}>
+          {opInfo(row.op,t).label}<small>{time(row.t)} UTC</small><ChevronRight/>
+        </button>)}
+      </details>}
       <h3>{t('引用证据','Citations')}</h3>
       {reply.citations.map((id,i)=>{
         const e = lookup.get(id)
-        return e && <button data-action="citation" key={i} className="lineItem" onClick={()=>inspect(id)}>
+        if (!e) return <button key={i} className="lineItem" data-action="citation" onClick={()=>inspect(id)}>
+          <b className="rankScore">{i+1}</b>{t('查看快照事件','Inspect snapshot event')}<ChevronRight/></button>
+        return <button data-action="citation"  key={i} className="lineItem" onClick={()=>inspect(id)}>
           <b className="rankScore">{i+1}</b><span>{abbreviated(eventTitle(view(e)))}<small>{time(e.t)} UTC</small></span>
           <ChevronRight/>
         </button>

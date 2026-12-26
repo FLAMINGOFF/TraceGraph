@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod replay;
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
@@ -21,6 +22,7 @@ struct Engine {
     process: Mutex<Child>,
     input: Mutex<Option<ChildStdin>>,
     pending: Pending,
+    watches: Mutex<HashMap<u64, (String, String, String)>>,
 }
 
 impl Engine {
@@ -74,6 +76,7 @@ impl Engine {
             process: Mutex::new(child),
             input: Mutex::new(Some(input)),
             pending,
+            watches: Mutex::new(HashMap::new()),
         })
     }
 
@@ -146,6 +149,26 @@ async fn dispatch(engine: State<'_, Arc<Engine>>, method: String, mut params: Va
                 | "scan"
                 | "analyze"
                 | "manifest"
+                | "protect"
+                | "unlock"
+                | "lock"
+                | "grant"
+                | "revoke"
+                | "members"
+                | "note"
+                | "notes"
+                | "sign"
+                | "verify"
+                | "timeline"
+                | "poll"
+                | "unwatch"
+                | "watch"
+                | "jobs"
+                | "control"
+                | "models"
+                | "counterfactual"
+                | "save_replay"
+                | "open_replay"
         )
     {
         return Err("INVALID_METHOD".into());
@@ -154,8 +177,41 @@ async fn dispatch(engine: State<'_, Arc<Engine>>, method: String, mut params: Va
     tauri::async_runtime::spawn_blocking(move || {
         // The renderer never grants itself access to a filesystem location.
         params.as_object_mut().unwrap().remove("path");
+        if matches!(method.as_str(), "save_replay" | "open_replay") {
+            return replay::dispatch(&method, &params);
+        }
+        if method == "unwatch" {
+            let id = params["watch_id"].as_u64().ok_or("UNKNOWN_WATCH")?;
+            engine.watches.lock().unwrap().remove(&id);
+            return Ok(json!({"ok":true}));
+        }
+        if method == "lock" {
+            let case_id = params["case_id"].as_str().ok_or("INVALID_CASE")?;
+            engine
+                .watches
+                .lock()
+                .unwrap()
+                .retain(|_, item| item.0 != case_id);
+        }
+        if method == "poll" && !params["watch_id"].is_null() {
+            let id = params["watch_id"].as_u64().ok_or("UNKNOWN_WATCH")?;
+            let (case, kind, path) = engine
+                .watches
+                .lock()
+                .unwrap()
+                .get(&id)
+                .cloned()
+                .ok_or("UNKNOWN_WATCH")?;
+            if params["case_id"] != case || params["kind"] != kind {
+                return Err("UNKNOWN_WATCH".into());
+            }
+            params["path"] = json!(path);
+            let mut answer = engine.request(&method, params)?;
+            answer["watch_id"] = json!(id);
+            return Ok(answer);
+        }
         let pick = match method.as_str() {
-            "import" => Some(
+            "import" | "poll" | "watch" => Some(
                 rfd::FileDialog::new()
                     .add_filter(
                         "TraceGraph evidence",
@@ -170,7 +226,7 @@ async fn dispatch(engine: State<'_, Arc<Engine>>, method: String, mut params: Va
                     .add_filter("TraceGraph archive", &["tgcase"])
                     .pick_file(),
             ),
-            "export" | "seal" => Some(rfd::FileDialog::new().pick_folder()),
+            "sign" | "verify" | "export" | "seal" => Some(rfd::FileDialog::new().pick_folder()),
             _ => None,
         };
         if let Some(choice) = pick {
@@ -178,6 +234,20 @@ async fn dispatch(engine: State<'_, Arc<Engine>>, method: String, mut params: Va
                 return Ok(json!({"cancelled":true}));
             };
             params["path"] = json!(path.to_str().ok_or("INVALID_PATH")?);
+        }
+        if method == "poll" {
+            let case = params["case_id"].as_str().ok_or("INVALID_CASE")?.to_owned();
+            let kind = params["kind"].as_str().ok_or("INVALID_SOURCE")?.to_owned();
+            let path = params["path"].as_str().ok_or("INVALID_SOURCE")?.to_owned();
+            let mut answer = engine.request(&method, params)?;
+            let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+            let mut watches = engine.watches.lock().unwrap();
+            if watches.len() >= 64 {
+                return Err("TOO_MANY_WATCHES".into());
+            }
+            watches.insert(id, (case, kind, path));
+            answer["watch_id"] = json!(id);
+            return Ok(answer);
         }
         engine.request(&method, params)
     })

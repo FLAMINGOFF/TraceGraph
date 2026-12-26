@@ -1,0 +1,126 @@
+"""Model comparison and local event ranking. No model creates or edits evidence."""
+from __future__ import annotations
+
+from functools import lru_cache
+from math import ceil
+from random import Random
+import threading
+
+from .graph_models import Graph, fit, NAMES
+
+TRAINING = "synthetic-workflows/2"
+FIT_SEED = 9216
+_LOCK = threading.Lock()
+
+
+def _build(prefix, ops, edges, timing):
+    t = 0
+    rows = []
+    for i, op in enumerate(ops):
+        t += timing.randint(60_000, 1_600_000)
+        rows.append(dict(id=f"{prefix}:{i}", op=op, t=t))
+    return Graph(rows, [(rows[a]["id"], rows[b]["id"]) for a, b in edges])
+
+
+def _normal(seed):
+    """Directed synthetic workflows generated before calibration or evaluation."""
+    rng = Random(seed)
+    steps = ["create", "read", "replace"]
+    for _ in range(rng.randrange(1, 4)):
+        steps.extend(rng.choice([["read", "partial"], ["read", "replace"],
+                                 ["read", "send", "bro", "receive", "replace"]]))
+    steps += ["read", rng.choice(["replace", "partial"])]
+    edges = [(i, i+1) for i in range(len(steps)-1)]
+    for _ in range(rng.randrange(1, 4)):
+        writer = rng.choice([j for j, x in enumerate(steps) if x == "replace"])
+        edges.append((writer, len(steps)))
+        steps.append("read")
+    return _build(f"workflow{seed}", steps, edges, rng)
+
+
+def reference():
+    """Disjoint generated cases. No records from the active case are used for fitting."""
+    return ([_normal(s) for s in range(10)], [_normal(s) for s in range(101, 113)])
+
+
+def holdout(seed):
+    """Different generator with fan-in and side jobs. Labels describe deliberate substitutions."""
+    rng = Random(seed)
+    ops = ["create", "replace", "read", "partial"]
+    edges = [(0, 1), (1, 2), (2, 3)]
+    writers = []
+    for _ in range(rng.randint(2, 5)):
+        start = len(ops)
+        ops += ["replace", "read"]
+        edges.extend([(0, start), (start, start+1)])
+        if rng.random() < .6:
+            ops += ["send", "bro", "receive"]
+            edges.extend((i, i+1) for i in range(start+1, start+4))
+        edges.append((len(ops)-1, len(ops)))
+        writers.append(len(ops))
+        ops.append("replace")
+    reads = []
+    for i in writers:
+        reads.append(len(ops))
+        edges.append((i, len(ops)))
+        ops.append("read")
+    edges.extend((i, len(ops)) for i in reads)
+    ops.extend(["replace", "read"])
+    edges.append((len(ops)-2, len(ops)-1))
+    # Swap two unequal categories. Operation frequencies and topology are unchanged.
+    i = rng.choice(reads)
+    j = rng.choice([k for k in range(1, len(ops)) if ops[k] != ops[i]])
+    ops[i], ops[j] = ops[j], ops[i]
+    graph = _build(f"evaluation{seed}", ops, edges, rng)
+    labels = {key: n in (i, j) for n, key in enumerate(graph.ids)}
+    return graph, labels
+
+
+def percentages(model, graph):
+    return {key: round(100 * value, 4) for key, value in model.predict(graph).items()}
+
+
+def calibrate(model, graphs):
+    """Fixed upper tail on uncensored, independently generated reference cases."""
+    values = sorted(value for g in graphs for value in percentages(model, g).values())
+    if not values:
+        raise ValueError("EMPTY_CALIBRATION")
+    return values[ceil(.95 * len(values)) - 1]
+
+
+@lru_cache(maxsize=len(NAMES))
+def ready(name):
+    train, validation = reference()
+    model = fit(name, train, FIT_SEED)
+    return model, calibrate(model, validation)
+
+
+def score(trace, params, cancelled=lambda: False):
+    """Offline, bounded novelty ranking. The frozen query and its results stay untouched."""
+    name = params.get("algorithm", "all")
+    if not isinstance(name, str) or (name != "all" and name not in NAMES):
+        raise ValueError("INVALID_ALGORITHM")
+    if cancelled():
+        raise ValueError("CANCELLED")
+    events = trace["events"]
+    ids = {r["id"] for r in events}
+    links = [link for link in trace["links"] if link[0] in ids and link[1] in ids]
+    graph = Graph(events, links)
+    outputs = []
+    for key, label in NAMES.items():
+        if name not in ("all", key):
+            continue
+        if cancelled():
+            raise ValueError("CANCELLED")
+        # Do not train the same weights concurrently in two open cases.
+        with _LOCK:
+            model, threshold = ready(key)
+        values = percentages(model, graph)
+        if cancelled():
+            raise ValueError("CANCELLED")
+        ranked = sorted(values, key=lambda k: (-values[k], k))
+        outputs.append(dict(id=key, name=label, threshold=threshold, scored=len(values),
+                            abstained=len(events) - len(values),
+                            flagged=sum(x > threshold for x in values.values()),
+                            ranked=[dict(event_id=i, score=values[i]) for i in ranked[:24]]))
+    return dict(models=outputs, events=len(events), truncated=trace["truncated"], training=TRAINING)

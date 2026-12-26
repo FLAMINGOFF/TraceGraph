@@ -1,11 +1,14 @@
 import { ReactNode, useEffect, useRef, useState } from 'react'
 import { FileUp, FolderPlus, FileText, Check, X } from 'lucide-react'
 import { CaseActions, Manager } from './Manager'
-import { CaseItem, CaseRef, Clock, ExportOptions, Params, Translate, defaults, utc } from './model'
+import { Credentials, validLogin } from './Access'
+import { Live } from './Live'
+import { CaseItem, CaseRef, Clock, ImportOptions, ExportOptions, Params, Translate, defaults, utc } from './model'
 
 export type DialogName = 'cases' | 'import' | 'limits' | 'export'
 
 type DialogProps = CaseActions & {
+  eventId?:string
   name: DialogName
   t: Translate
   cases: CaseItem[]
@@ -17,11 +20,11 @@ type DialogProps = CaseActions & {
   path: string[]
   clock: Clock
   demo: () => void
-  add: (id: string, kind: string, clock: Clock) => void
+  add: (id: string, kind: string, clock: ImportOptions) => void
   confirmExport: (options: ExportOptions) => void
 }
 
-function Modal({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
+export function Modal({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const element = dialog.current!
@@ -43,7 +46,7 @@ function Modal({ title, close, children }: { title: string; close: () => void; c
 const dateText = (us?: number) => us == null ? '' : utc(us).slice(0, 23).replace(' ', 'T')
 const parseTime = (value: string) => value ? Date.parse(value + 'Z') * 1000 : undefined
 
-export default function Dialogs({ name, t, cases, current, close, query, truncated, apply, reopen, managed, demo, add, path, clock, confirmExport }: DialogProps) {
+export default function Dialogs({ eventId, name, t, cases, current, close, query, truncated, apply, reopen, managed, demo, add, path, clock, confirmExport }: DialogProps) {
   const [params, change] = useState(query)
   const [kind, source] = useState('replay')
   const [existing, append] = useState('')
@@ -54,7 +57,14 @@ export default function Dialogs({ name, t, cases, current, close, query, truncat
   const rangeError = params.start != null && params.end != null && params.start >= params.end
   const resume = truncated && query.start === params.start && query.end === params.end &&
     (query.max_events !== params.max_events || query.max_hops !== params.max_hops)
-  const nonDemo = cases.filter(c => c.case_id !== 'Demo-01')
+  const nonDemo = cases.filter(c => c.case_id !== 'Demo-01' && !c.locked && c.role!=='viewer')
+  const [protect,secure]=useState(false), [user,onUser]=useState(''), [password,onPassword]=useState(''), [repeat,onRepeat]=useState('')
+  const [plugin,configure]=useState('{"name":"myapp","fields":{"time":"event.ts","action":"method","host":"server","principal":"user","resource":"asset"},"time_format":"iso"}')
+  const [background,runInBackground]=useState(false)
+  const [follow,listen]=useState(false), [live,start]=useState<ImportOptions & {case_id:string;kind:string}>()
+  const canFollow=!!existing && !['evtx','pcap'].includes(kind)
+  const [brief,include]=useState(false)
+  const validCreate=!protect || validLogin(user,password) && password===repeat
 
   const [offset, setOffset] = useState(clock.offset_us?.toString() ?? '')
   const [spread, setSpread] = useState(clock.uncertainty_us?.toString() ?? '')
@@ -63,10 +73,21 @@ export default function Dialogs({ name, t, cases, current, close, query, truncat
   const [minimal, redact] = useState(false)
   const [formats, setFormats] = useState<string[]>([])
   if (name === 'cases') return <Modal title={t('案件管理', 'Case manager')} close={close}>
-    <Manager t={t} current={current} cases={cases} demo={demo} reopen={reopen} managed={managed}/>
+    <Manager eventId={eventId} t={t} current={current} cases={cases} demo={demo} reopen={reopen} managed={managed}/>
+  </Modal>
+  if (live) return <Modal title={t('跟踪本地文件','Follow local file')} close={close}>
+    <Live options={live} t={t} close={close} open={()=>reopen(live.case_id)}/>
   </Modal>
   if (name === 'import') return <Modal title={t('导入本地数据', 'Import local data')} close={close}>
-    <form onSubmit={e => {e.preventDefault(); if (validClock && (existing || (newId && !invalid))) add(existing || newId, kind, {offset_us: offset ? Number(offset) : undefined, uncertainty_us: spread ? Number(spread) : undefined})}}>
+    <form onSubmit={e=>{
+      e.preventDefault()
+      if(!validClock||!existing&&(!newId||invalid||!validCreate)) return
+      const options:ImportOptions={offset_us:offset?Number(offset):undefined,uncertainty_us:spread?Number(spread):undefined,
+        ...(kind==='plugin'?{plugin}:{}),...(!existing&&protect?{user,password}:{})}
+      if(canFollow&&follow&&background) managed('watch',{...options,case_id:existing,kind})
+      else if(canFollow&&follow) start({...options,case_id:existing,kind})
+      else add(existing||newId,kind,options)
+    }}>
       <label>{t('案件', 'Case')}
         <select value={existing} onChange={e => append(e.target.value)}>
           <option value="">{t('新建案件','Create a case')}</option>
@@ -81,6 +102,14 @@ export default function Dialogs({ name, t, cases, current, close, query, truncat
         <span className={invalid ? 'warning' : 'small'}>{invalid ? t('案件 ID 无效或已存在', 'Invalid or existing case ID') :
           t('1–64 个英文字母、数字、连字符或下划线', '1–64 letters, numbers, dashes or underscores')}</span>
       </label>}
+      {!existing&&<>
+        <label className="tick"><input type="checkbox" data-action="encrypted" checked={protect} onChange={e=>secure(e.target.checked)}/>
+          {t('从首次导入开始加密，创建管理员','Encrypt from first import · create admin')}</label>
+        {protect&&<>
+          <p className="warning">{t('请妥善保管密码，丢失后无法找回。','Keep this password safe. It cannot be recovered.')}</p>
+          <Credentials {...{user,onUser,password,onPassword,repeat,onRepeat,t}}/>
+        </>}
+      </>}
       <label>{t('数据格式', 'Source format')}
         <select value={kind} onChange={e => source(e.target.value)}>
           <option value="replay">Replay · {t('规范化事件', 'Normalized events')}</option>
@@ -93,11 +122,30 @@ export default function Dialogs({ name, t, cases, current, close, query, truncat
           <option value="cloudtrail">AWS CloudTrail · JSONL</option>
           <option value="azure">Azure Activity · JSONL</option>
           <option value="gcp">Google Cloud Audit · JSONL</option>
+          <option value="guardduty">Amazon GuardDuty · JSONL</option>
+          <option value="aws-vpc">AWS VPC Flow Logs · JSONL</option>
+          <option value="gcp-vpc">Google VPC Flow Logs · JSONL</option>
+          <option value="entra">Microsoft Entra · JSONL</option>
+          <option value="defender">Microsoft Defender · JSONL</option>
+          <option value="ad">Active Directory · JSONL</option>
+          <option value="k8s-audit">Kubernetes Audit · JSONL</option>
+          <option value="k8s-pod">Kubernetes Pod · JSONL</option>
+          <option value="docker">Docker Events · JSONL</option>
+          <option value="plugin">{t('自定义字段映射','Custom field map')} · JSONL</option>
           <option value="ecar">eCAR · {t('终端记录', 'Endpoint events')}</option>
           <option value="ecar-bro">eCAR-Bro · {t('关联表', 'Flow mapping')}</option>
           <option value="bro">OpTC Bro · {t('网络观测', 'Network observations')}</option>
         </select>
       </label>
+      {kind==='plugin'&&<label>{t('字段映射 JSON','Field mapping JSON')}
+        <textarea data-action="mapping" className="mono" value={plugin} required rows={5} onChange={e=>configure(e.target.value)}/>
+        <small>{t('必填字段 time、action、host。时间格式可选 iso、s、ms 或 us。','Include time, action and host. Use iso, s, ms or us for time_format.')}</small>
+      </label>}
+      {canFollow&&<label className="tick"><input type="checkbox" checked={follow} data-action="follow" onChange={e=>listen(e.target.checked)}/>
+        {t('持续导入新增行（仅 JSONL / audit.log）','Follow appended lines (JSONL or audit.log)')}</label>}
+      {canFollow&&follow&&<label className="tick"><input type="checkbox" checked={background} data-action="background"
+        onChange={e=>runInBackground(e.target.checked)}/>
+        {t('在后台运行，前往案件管理 → 跟踪查看','Run in background · view in Case manager → Jobs')}</label>}
       <details className="clock" open={clock.offset_us !== undefined}>
         <summary>{t('来源时钟校正（可选）','Source clock correction (optional)')}</summary>
         <div className="fields">
@@ -110,8 +158,8 @@ export default function Dialogs({ name, t, cases, current, close, query, truncat
       <p className="muted">{t('仅选择已授权的本地文件。导入会保留原件副本，追加后仍可打开旧快照。', 'Use authorized files only. Originals are copied locally. Previous snapshots remain available when appending.')}</p>
       <div className="actions">
         <button type="button" className="outline" onClick={close}>{t('取消','Cancel')}</button>
-        <button className="primary" disabled={!validClock || (!existing && (invalid || !newId))}>
-          {existing ? <FileUp/> : <FolderPlus/>}{t('选择文件并导入','Choose file & import')}
+        <button className="primary" disabled={!validClock || (!existing && (invalid || !newId || !validCreate))}>
+          {existing ? <FileUp/> : <FolderPlus/>}{canFollow&&follow?t('选择文件并跟踪','Choose file & follow'):t('选择文件并导入','Choose file & import')}
         </button>
       </div>
     </form>
@@ -134,6 +182,8 @@ export default function Dialogs({ name, t, cases, current, close, query, truncat
     <p className="muted">{minimal
       ? t('排除时间、来源定位和原始行摘要。仍保留化名及复核摘要。','Omits timestamps, source coordinates and record digests. Aliases and verification hashes remain.')
       : t('保留事件时间、来源定位和原始行摘要，方便核对。','Includes event times, source coordinates and record digests for review.')}</p>
+    <label className="tick"><input type="checkbox" checked={!scoped&&brief} disabled={scoped} onChange={e=>include(e.target.checked)}/>
+      {t('附双语调查简报（仅整个查询）','Add bilingual brief (full query only)')}</label>
     <h3>{t('附加格式', 'Additional formats')}</h3>
     <div className="formatPicker">
       {['html','docx','pdf'].map(k => <button className="outline" data-action={'format-' + k} key={k}
@@ -144,7 +194,7 @@ export default function Dialogs({ name, t, cases, current, close, query, truncat
     <p className="muted">{t('默认包含 Markdown 摘要、证据索引、查询与校验清单。排除日志原文，分享前请检查仍可识别的信息。', 'Includes Markdown, evidence index, query and checksums. Raw logs are excluded. Review for identifying details before sharing.')}</p>
     <div className="actions">
       <button className="outline" onClick={close}>{t('取消','Cancel')}</button>
-      <button className="primary" onClick={() => confirmExport({ event_ids: scoped ? path : undefined, formats, privacy: minimal ? 'minimal' : 'standard' })}>{t('选择目录','Choose folder')}</button>
+      <button className="primary" onClick={() => confirmExport({ brief:!scoped&&brief, event_ids: scoped ? path : undefined, formats, privacy: minimal ? 'minimal' : 'standard' })}>{t('选择目录','Choose folder')}</button>
     </div>
   </Modal>
 

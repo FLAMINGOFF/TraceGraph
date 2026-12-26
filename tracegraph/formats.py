@@ -9,7 +9,7 @@ import uuid
 
 from .adapters import InvalidRow, _text, _us, _int, _network, canonical
 
-WINDOWS = {"evtx", "sysmon"}
+WINDOWS = {"evtx", "sysmon", "ad"}
 CLOUD = {"cloudtrail", "azure", "gcp"}
 MAX_RECORD = 8 * 1024 * 1024
 
@@ -137,6 +137,11 @@ def _windows(row, kind, fallback):
                     op, "PROCESS" if sysmon else "WINDOWS"),
                 image=_string(_first(fields.get("Image"), fields.get("NewProcessName"), fields.get("ProcessName"))),
                 parent_image=_string(fields.get("ParentImage")), target_filename=_string(fields.get("TargetFilename")))
+    if kind == "ad" and provider != "Microsoft-Windows-Security-Auditing":
+        raise InvalidRow("PROVIDER_CONFLICT")
+    if provider == "Microsoft-Windows-Security-Auditing":
+        from .cloud import windows
+        windows(meta, fields)
     if code == 1 and sysmon:
         meta["child_pid"] = _number(fields["ProcessId"]) if fields.get("ProcessId") else None
     if op == "flow" or op == "auth":
@@ -215,6 +220,8 @@ def _cloud(row, kind, fallback, source):
         meta["src_ip"] = str(ipaddress.ip_address(_string(remote)))
     except ValueError:
         pass
+    from .cloud import enrich
+    enrich(meta, row, kind)
     return (_string(host) or source, _string(origin) or fallback, None, _string(target),
             "cloud", t, None, meta, extra)
 
@@ -227,6 +234,9 @@ def project(row, kind, fallback):
         return _cloud(row, kind, fallback, source)
     if kind == "auditd":
         return _audit(row, fallback, source)
+    if kind not in {"zeek", "suricata", "pcap"}:
+        from .cloud import project as project_extra
+        return project_extra(row, kind, fallback, source)
     meta = _network(row, {}, kind)
     host = _string(row.get("hostname")) or meta.get("sensor") or source
     meta["object_type"] = "FLOW"

@@ -7,9 +7,10 @@ import re
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 
-PARSER = "tracegraph.sources/3"
+PARSER = "tracegraph.sources/4"
 KINDS = {"replay", "ecar", "ecar-bro", "bro", "evtx", "sysmon", "auditd",
-         "zeek", "suricata", "pcap", "cloudtrail", "azure", "gcp"}
+         "zeek", "suricata", "pcap", "cloudtrail", "azure", "gcp", "guardduty", "aws-vpc",
+         "entra", "defender", "gcp-vpc", "k8s-audit", "k8s-pod", "docker", "ad", "plugin"}
 EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 ZERO_ID = "00000000-0000-0000-0000-000000000000"
 ALIAS = {
@@ -117,12 +118,18 @@ def _op(obj, action, props):
     return "other"
 
 
-def normalize(row: dict, kind: str, fallback: str, *, offset_us=0, uncertainty_us=0) -> tuple:
+def normalize(row: dict, kind: str, fallback: str, *, offset_us=0, uncertainty_us=0, plugin=None) -> tuple:
     """Return an events tuple in schema order or an (event_id, bro_id, sensor) bridge."""
     if not isinstance(row, dict):
         raise InvalidRow("EXPECTED_OBJECT")
     extra = 0
-    if kind == "replay":
+    if kind == "plugin":
+        from .cloud import project_plugin
+        if plugin is None:
+            raise InvalidRow("INVALID_PLUGIN")
+        host, origin, actor, target, op, t, pid, meta, extra = project_plugin(row, fallback, plugin)
+        row = {}
+    elif kind == "replay":
         host, origin, actor, target = (_text(row.get(k), required=True)
                                        for k in ("host", "id", "actor", "object"))
         op = row.get("op")

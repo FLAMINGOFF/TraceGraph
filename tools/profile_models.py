@@ -1,0 +1,77 @@
+"""Measure model eligibility on an authorized snapshot, without labels or identifiers."""
+from __future__ import annotations
+
+import argparse
+from contextlib import closing
+import json
+from pathlib import Path
+import sqlite3
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tracegraph import graph, research, store  # noqa: E402
+from tracegraph.graph_models import Graph, NAMES  # noqa: E402
+
+
+def profile(root, case, snapshot, *, size=2000, batches=1, start=-(2**63), end=2**63-1):
+    graph.integer(size, 1, 2000)
+    graph.integer(batches, 1, 50)
+    graph.integer(start, -(2**63), 2**63 - 2)
+    graph.integer(end, start+1, 2**63 - 1)
+    info = store.manifest(root, case, store._token(snapshot))
+    if info["rules"] != graph.RULESET or info["parser"] != store.PARSER:
+        raise ValueError("INVALID_VERSION")
+    store.verify_index(root, case, snapshot)
+    for source in info["sources"]:
+        path = store._source_path(store._case(root, case), source["sha256"])
+        if store._file_hash(path) != source["sha256"]:
+            raise ValueError("EVIDENCE_CHANGED")
+    eligible = {name: 0 for name in NAMES}
+    edges = recognized = connected = observed = pages = 0
+    with closing(store.open_snapshot(root, case, snapshot)) as db:
+        cursor = db.execute("""SELECT id,t,op FROM events WHERE lo>=? AND hi<?
+                            ORDER BY t,id LIMIT ?""", (start, end, size*batches+1))
+        for _ in range(batches):
+            rows = [dict(r) for r in cursor.fetchmany(size)]
+            if not rows:
+                break
+            pages += 1
+            observed += len(rows)
+            ids = {r["id"] for r in rows}
+            links = []
+            for key in sorted(ids):
+                for src, in db.execute("SELECT src FROM edges WHERE dst=?", (key,)):
+                    if src in ids:
+                        links.append([src, key])
+                        if len(links) > 6000:
+                            raise ValueError("EDGE_BUDGET")
+            g = Graph(rows, links)
+            edges += len(g.edges)
+            recognized += len(g.ids)
+            connected += len(g.active)
+            for name in NAMES:
+                predictor, _ = research.ready(name)
+                eligible[name] += len(predictor.predict(g))
+        limited = cursor.fetchone() is not None
+    return dict(training=research.TRAINING, labels=False, pages=pages, page_size=size, truncated=limited,
+                observed=observed, recognized=recognized, connected=connected, within_page_pairs=edges,
+                scored=eligible, abstained={k: observed-n for k, n in eligible.items()})
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, required=True)
+    parser.add_argument("--case", required=True)
+    parser.add_argument("--snapshot", required=True)
+    parser.add_argument("--size", type=int, default=2000)
+    parser.add_argument("--batches", type=int, default=1)
+    parser.add_argument("--start", type=int, default=-(2**63))
+    parser.add_argument("--end", type=int, default=2**63-1)
+    print(json.dumps(profile(**vars(parser.parse_args())), indent=2))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, OSError, KeyError, TypeError, OverflowError, sqlite3.Error):
+        raise SystemExit("MODEL_PROFILE_UNAVAILABLE") from None

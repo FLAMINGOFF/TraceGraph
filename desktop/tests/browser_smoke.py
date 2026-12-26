@@ -4,7 +4,7 @@ Tests the shipped React bundle and actual engine via stdin/stdout. Replaces only
 the native window bridge and dialogs. Use TRACEGRAPH_CHROMIUM for a local browser
 and TRACEGRAPH_ENGINE to exercise a packaged sidecar instead of Python source.
 TRACEGRAPH_PYTHON may name a separate interpreter for a source checkout.
-TRACEGRAPH_PREVIEW optionally saves screenshots from the synthetic demo only.
+TRACEGRAPH_PREVIEW optionally saves screenshots of the synthetic demo and local test fixtures.
 """
 from __future__ import annotations
 
@@ -36,8 +36,29 @@ def check(page, directory: Path, engine):
             path.mkdir(exist_ok=True, parents=True)
             page.screenshot(path=path / (label + ".png"), animations="disabled")
 
+    tape = None
+
     def invoke(command, method, params):
+        nonlocal tape
         assert command == "dispatch" and "path" not in params and "sources" not in params
+        if method == "save_replay":
+            tape = params["model"]
+            assert {"run", "frames", "version"} == set(tape)
+            assert all(len(f) == 9 and all(isinstance(v, (float, int)) for v in f) for f in tape["frames"])
+            assert "summary.pdf" not in json.dumps(tape)
+            return {"ok": True}
+        if method == "open_replay":
+            assert tape and len(tape["frames"]) >= 2
+            return {"model": tape}
+        if method == "sign":
+            params["path"] = str(directory)
+        if method == "verify":
+            params["path"] = str(next(directory.glob("TraceGraph-signed-*")))
+        if method == "unwatch":
+            return {"ok": True}
+        if method in {"poll", "watch"}:
+            params.pop("watch_id", None)
+            params["path"] = str(PROJECT / "fixtures" / source / "events.jsonl")
         if method == "import":
             params["path"] = str(PROJECT / "fixtures" / source / "events.jsonl")
         if method == "restore":
@@ -52,6 +73,8 @@ def check(page, directory: Path, engine):
         if "error" in response:
             print(method, response["error"], flush=True)
         assert "error" not in response, (method, response.get("error"))
+        if method == "poll":
+            response["result"]["watch_id"] = 42
         return response["result"]
 
     def serve(route):
@@ -87,6 +110,43 @@ def check(page, directory: Path, engine):
           })
         }""")
         preview(f"demo-{width}")
+    action("orbit")
+    expect(page.locator(".orb")).to_have_count(10)
+    expect(page.locator(".machine")).to_have_count(3)
+    preview("orbit")
+    action("studio")
+    expect(page.locator(".observation")).to_have_count(11)
+    preview("ledger")
+    action("timeline-focus")
+    expect(page.locator(".observation")).to_have_count(1)
+    action("studio-scenario")
+    action("trial-strict")
+    action("trial")
+    expect(page.get_by_test_id("trial").locator(".metrics strong").nth(1)).to_have_text("1")
+    preview("scenario")
+    action("studio-models")
+    action("score")
+    expect(page.locator(".studio .detection")).to_have_count(6, timeout=45000)
+    action("model-transformer")
+    expect(page.get_by_test_id("scores").locator(".lineItem").first).to_be_visible()
+    preview("models")
+    page.keyboard.press("Escape")
+    action("rec")
+    canvas = page.locator(".orbit")
+    canvas.press("ArrowRight")
+    expect(canvas).not_to_have_attribute("data-yaw", "-0.38")
+    action("prev")
+    action("pivot")
+    expect(page.locator(".orbitFoot .percent")).to_have_text("145%")
+    action("rec")
+    action("save-orbit")
+    expect(page.locator(".orbitHint")).to_contain_text("已保存")
+    action("fit-orbit")
+    expect(page.locator(".orbitFoot .percent")).to_have_text("100%")
+    action("load-orbit")
+    expect(page.locator(".orbitFoot .percent")).to_have_text("145%")
+    action("reset-player")
+    action("orbit")
     action("play")
     expect(page.locator(".node.faded").first).to_be_visible()
     action("next")
@@ -130,6 +190,11 @@ def check(page, directory: Path, engine):
     citation = page.locator('[data-action="citation"]').first
     expect(citation).to_be_visible()
     preview("assistant")
+    action("ask-wide")
+    page.locator('[data-action="question"]').fill("2026-03-18 10:00-10:15 UTC")
+    action("ask")
+    page.locator(".response details summary").click()
+    expect(page.locator(".response details button").first).to_be_visible()
     citation.click()
     action("theme")
     action("language")
@@ -137,6 +202,7 @@ def check(page, directory: Path, engine):
     expect(page.locator("html")).to_have_attribute("lang", "en")
     page.set_viewport_size(dict(width=1024, height=680))
     preview("english")
+    assert page.locator(".player").evaluate("(node) => node.scrollWidth <= node.clientWidth + 2")
     page.set_viewport_size(dict(width=1440, height=920))
     action("strict")
     expect(nodes).to_have_count(1)
@@ -283,6 +349,106 @@ def check(page, directory: Path, engine):
     action("cases")
     action("manage-secure")
     expect(page.locator('[data-action="storage-remove"]')).to_be_disabled()
+    page.keyboard.press("Escape")
+    action("import")
+    page.get_by_placeholder("Case-001").fill("ProtectedCase")
+    action("encrypted")
+
+    def login(username, repeat=False):
+        page.locator('[data-action="user"]').fill(username)
+        page.locator('[data-action="password"]').fill(password)
+        if repeat:
+            page.locator('[data-action="repeat"]').fill(password)
+
+    login("owner", True)
+    page.locator("dialog .primary").click()
+    expect(page.locator('[data-action="lock"]')).to_be_visible(timeout=15000)
+    action("cases")
+    action("manage-access")
+    page.locator(".manager summary").click()
+    login("reviewer", True)
+    action("grant")
+    expect(page.locator(".manager .listBox").first).to_contain_text("reviewer", timeout=15000)
+    page.locator(".manager summary").click()
+    page.locator('[data-action="note-text"]').fill("Review at next handoff")
+    action("note")
+    expect(page.locator(".caseNote")).to_contain_text("Review at next handoff")
+    preview("notes")
+    page.keyboard.press("Escape")
+    action("lock")
+    expect(page.locator(".node")).to_have_count(0)
+    expect(page.locator(".workspace")).not_to_contain_text("Review at next handoff")
+    login("reviewer")
+    action("unlock")
+    expect(nodes).to_have_count(1, timeout=15000)
+    expect(page.locator('[data-action="export"]')).to_be_disabled()
+    expect(page.locator('[data-action="privacy"]')).to_have_count(0)
+    action("lock")
+    login("owner")
+    action("unlock")
+    expect(nodes).to_have_count(1, timeout=15000)
+    action("import")
+    page.locator("dialog select").first.select_option("ProtectedCase")
+    source = "01_backward"
+    action("follow")
+    page.locator("dialog .primary").click()
+    expect(page.get_by_test_id("live")).to_be_visible(timeout=15000)
+    action("live-open")
+    expect(page.locator(".event")).to_have_count(6)
+    action("studio")
+    action("studio-proof")
+    page.locator('[data-action="sign-key"]').fill(password)
+    page.locator('[data-action="sign-repeat"]').fill(password)
+    action("sign")
+    expect(page.get_by_test_id("proof")).to_contain_text("Report signed", timeout=15000)
+    fingerprint = page.get_by_test_id("proof").locator("code").first.inner_text()
+    page.locator('[data-action="fingerprint"]').fill(fingerprint)
+    action("verify")
+    expect(page.get_by_test_id("proof")).to_contain_text("Signature and fingerprint verified")
+    page.keyboard.press("Escape")
+    action("import")
+    page.locator("dialog select").first.select_option("ProtectedCase")
+    action("follow")
+    action("background")
+    page.locator("dialog .primary").click()
+    expect(page.locator(".toast")).to_contain_text("Monitor started")
+    action("cases")
+    action("manage-jobs")
+    expect(page.get_by_test_id("job")).to_contain_text("Running")
+    action("job-toggle")
+    expect(page.get_by_test_id("job")).to_contain_text("Paused")
+    action("job-stop")
+    expect(page.get_by_test_id("job")).to_have_count(0)
+    page.keyboard.press("Escape")
+    source = "01_backward"
+    action("import")
+    page.get_by_placeholder("Case-001").fill("FieldMap")
+    page.locator("dialog select").nth(1).select_option("plugin")
+    page.locator('[data-action="mapping"]').fill(json.dumps({
+        "name": "fixture", "time_format": "us",
+        "fields": {"time": "t", "action": "op", "host": "host", "id": "id",
+                   "principal": "actor", "resource": "object", "scope": "host"},
+    }))
+    page.locator("dialog .primary").click()
+    expect(page.locator(".caseButton")).to_contain_text("FieldMap")
+    expect(page.locator(".event")).to_have_count(5)
+    action("studio")
+    expect(page.locator(".observation")).to_have_count(5)
+    expect(page.locator(".ledger")).not_to_contain_text("H1")
+    page.keyboard.press("Escape")
+    action("cases")
+    action("manage-access")
+    login("custodian", True)
+    page.locator('[data-action="confirm"]').fill("FieldMap")
+    action("protect")
+    expect(page.locator('[data-action="unlock"]')).to_be_visible(timeout=15000)
+    login("custodian")
+    action("unlock")
+    expect(page.locator(".event")).to_have_count(5, timeout=15000)
+    page.set_viewport_size(dict(width=1024, height=680))
+    action("orbit")
+    assert page.evaluate("""() => ['header', 'nav', '.graph .sectionTitle', '.orbitFoot']
+        .every(q => { const n = document.querySelector(q); return n.scrollWidth <= n.clientWidth + 2 })""")
     assert not errors, errors
 
 

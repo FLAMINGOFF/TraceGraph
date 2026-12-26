@@ -104,7 +104,7 @@ pre:nth-of-type(odd){background:#f1f7f7}</style><body>"""+body+"</body></html>")
     return buf.getvalue()
 
 
-def export(root, params, record, trace):
+def export(root, params, record, trace, *, brief=None):
     case, sid = record["case_id"], record["snapshot_id"]
     folder = Path(params['path'])
     if not folder.is_dir() or folder.is_symlink() or folder.resolve().is_relative_to(root.resolve()):
@@ -177,6 +177,9 @@ def export(root, params, record, trace):
     report.extend(f"| {a} | {b} | {k} |" for a,b,k in links)
     data = {"report.md":("\n".join(report)+"\n").encode(), "evidence.json":canonical(index).encode(),
             "query.json":canonical(summary).encode()}
+    if brief:
+        data["brief.zh.md"] = ("# 调查摘要\n\n" + brief["zh"] + "\n").encode()
+        data["brief.en.md"] = ("# Investigation brief\n\n" + brief["en"] + "\n").encode()
     for fmt in sorted(set(formats)):
         data["report."+fmt] = _format(fmt,summary,index)
     data['checksums.json'] = canonical({k:sha256(v).hexdigest() for k,v in data.items()}).encode()
@@ -186,8 +189,8 @@ def export(root, params, record, trace):
         for name, content in data.items():
             (inner / name).write_bytes(content)
         dest = folder / ("TraceGraph-"+run_id[:12])
-        if dest.exists() and (ids or policy != 'standard' or formats):
-            dest = folder / (dest.name+'-'+digest([sorted(chosen),policy,sorted(formats)])[:8])
+        if dest.exists() and (ids or policy != 'standard' or formats or brief):
+            dest = folder / (dest.name+'-'+digest([sorted(chosen),policy,sorted(formats),bool(brief)])[:8])
         if dest.exists():
             raise ValueError("EXPORT_EXISTS")
         inner.rename(dest)

@@ -17,6 +17,7 @@ from pathlib import Path
 
 from .adapters import EPOCH, KINDS, PARSER, InvalidRow, canonical, normalize
 from .formats import audit_record, evtx_records, pcap_records, zeek_header
+from .cloud import aws_record, index_entities, plugin_spec
 
 LINE_LIMIT = 8 * 1024 * 1024
 BATCH = 10_000
@@ -174,7 +175,7 @@ def _stage_source(base, kind, path, max_bytes, cancelled, offset_us, uncertainty
         if not file.exists():
             os.replace(temp, file)
     compressed = magic[:2] == b"\x1f\x8b"
-    coordinate = "packet" if kind == "pcap" else "record" if kind == "evtx" and magic == b"ElfF" else "line"
+    coordinate = "packet" if kind == "pcap" else "record" if kind in ("evtx", "ad") and magic == b"ElfF" else "line"
     if compressed and coordinate != "line":
         raise ValueError("UNSUPPORTED_BINARY_COMPRESSION")
     profile = f":{offset_us}:{uncertainty_us}" if offset_us or uncertainty_us else ""
@@ -199,11 +200,13 @@ def _strict_object(pairs):
     return result
 
 
-def _parse(line, kind, fallback, *, payload=None, fields=None, adjustment=(0, 0)):
+def _parse(line, kind, fallback, *, payload=None, fields=None, adjustment=(0, 0), plugin=None):
     try:
         text = line.decode("utf-8") if payload is None else payload
         text = text.removeprefix("\ufeff")
-        if kind == "auditd" and not text.lstrip().startswith("{"):
+        if kind == "aws-vpc" and not text.lstrip().startswith("{"):
+            row = aws_record(text)
+        elif kind == "auditd" and not text.lstrip().startswith("{"):
             row = audit_record(text)
         elif kind == "zeek" and fields is not None:
             values = text.rstrip("\r\n").split("\t")
@@ -212,20 +215,24 @@ def _parse(line, kind, fallback, *, payload=None, fields=None, adjustment=(0, 0)
             row = dict(zip(fields, values))
         else:
             row = json.loads(text, object_pairs_hook=_strict_object)
-        signature = _digest(canonical([row, adjustment] if any(adjustment) else row).encode())
-        return normalize(row, kind, fallback, offset_us=adjustment[0], uncertainty_us=adjustment[1]), signature
+        payload_key = [row, adjustment] if any(adjustment) else row
+        if plugin is not None:
+            payload_key = [payload_key, plugin]
+        signature = _digest(canonical(payload_key).encode())
+        return normalize(row, kind, fallback, offset_us=adjustment[0], uncertainty_us=adjustment[1], plugin=plugin), signature
     except InvalidRow:
         raise
     except (ValueError, TypeError, UnicodeError, OverflowError, RecursionError, AttributeError, KeyError):
         raise InvalidRow("INVALID_RECORD") from None
 
 
-def _insert(conn, source_id, kind, n, offset, line, *, identity, payload=None, fields=None, adjustment=(0, 0)):
+def _insert(conn, source_id, kind, n, offset, line, *, identity, payload=None, fields=None,
+            adjustment=(0, 0), plugin=None, lines_before=0):
     error = event = None
     if len(line) > LINE_LIMIT:
         raise ValueError("LINE_LIMIT")
     try:
-        values, sig = _parse(line, kind, f"@{identity}:{n}", payload=payload, fields=fields, adjustment=adjustment)
+        values, sig = _parse(line, kind, f"@{identity}:{lines_before+n}", payload=payload, fields=fields, adjustment=adjustment, plugin=plugin)
         event = values[0]
         if kind == "ecar-bro":
             conn.execute("INSERT OR IGNORE INTO bridges VALUES (?,?,?)", values)
@@ -262,6 +269,14 @@ def _append(conn, base, src, max_bytes, cancelled):
     adjustment = (src.get("offset_us", 0), src.get("uncertainty_us", 0))
     # The evidence identity remains stable across clock corrections.
     identity = _digest((kind + ":" + src["sha256"]).encode())
+    plugin = plugin_spec(src.get("plugin")) if kind == "plugin" else None
+    lines_before = 0
+    if "stream" in src:
+        stream_id = src["stream"]
+        # A stream identifies the file generation. Grouping lines into batches
+        # must not change synthetic host identities or events lacking a native ID.
+        identity = _digest(canonical([kind, stream_id["key"], stream_id["generation"]]).encode())
+        lines_before = stream_id["lines_before"]
 
     def checkpoint(complete):
         conn.execute("UPDATE sources SET next_line=?,offset=?,done=? WHERE source_id=?",
@@ -316,7 +331,8 @@ def _append(conn, base, src, max_bytes, cancelled):
                     conn.execute("INSERT INTO observations VALUES (?,?,?,?,NULL,'header',NULL)",
                                  (key, n, offset, _digest(line)))
                 else:
-                    _insert(conn, key, kind, n, offset, line, identity=identity, fields=fields, adjustment=adjustment)
+                    _insert(conn, key, kind, n, offset, line, identity=identity, fields=fields,
+                            adjustment=adjustment, plugin=plugin, lines_before=lines_before)
                 n += 1
                 offset += len(line)
             checkpoint(False)
@@ -332,6 +348,7 @@ def _freeze(conn):
     conn.execute("""UPDATE observations SET status='conflict',error='ID_CONFLICT'
                     WHERE status IN ('added','duplicate')
                       AND event_id IN (SELECT id FROM fingerprints WHERE sig IS NULL)""")
+    index_entities(conn)
     counts = Counter(dict(conn.execute("SELECT status,count(*) FROM observations GROUP BY status")))
     rows = sum(counts.values())
     events = conn.execute("SELECT count(*) FROM events").fetchone()[0]
@@ -457,13 +474,20 @@ def _build(root, base, info, parent, callback, max_bytes, cancelled):
 
 
 def ingest(root, case_id, sources, *, build_graph, rules="v1", parquet=None,
-           max_bytes=MAX_BYTES, cancelled=None, offset_us=0, uncertainty_us=0):
+           max_bytes=MAX_BYTES, cancelled=None, offset_us=0, uncertainty_us=0,
+           plugin=None, _stream=None, _parent=None):
     """Append source files to a case. Only a completed snapshot advances HEAD."""
     if (type(offset_us) is not int or not -(2**63) <= offset_us < 2**63
             or type(uncertainty_us) is not int or not 0 <= uncertainty_us < 2**63):
         raise ValueError("INVALID_CLOCK")
+    sources = list(sources or ())
     if not sources or type(max_bytes) is not int or max_bytes < 1:
         raise ValueError("INVALID_SOURCE")
+    using_plugin = any(kind == "plugin" for kind, _ in sources)
+    if using_plugin:
+        plugin = plugin_spec(plugin)
+    elif plugin is not None:
+        raise ValueError("UNEXPECTED_PLUGIN")
     if parquet is None:
         try:
             import pyarrow.parquet  # noqa: F401
@@ -476,10 +500,23 @@ def ingest(root, case_id, sources, *, build_graph, rules="v1", parquet=None,
             previous = manifest(root, case_id) if (base / "HEAD").exists() else {}
             # A recalibrated copy supersedes the old projection of the same
             # evidence in the next snapshot. Never mix clock profiles.
-            known = {(s["kind"], s["sha256"]): s for s in previous.get("sources", [])}
+            if _stream is not None and previous.get("snapshot_id") != _parent:
+                raise ValueError("STREAM_ADVANCED")
+
+            def identity(metadata):
+                # Different byte ranges can have identical bytes. Track each range.
+                return metadata["kind"], metadata["sha256"], canonical(metadata.get("stream"))
+
+            known = {identity(s): s for s in previous.get("sources", [])}
             for kind, path in sources:
                 src = _stage_source(base, kind, path, max_bytes, cancelled, offset_us, uncertainty_us)
-                known[kind, src["sha256"]] = src
+                if kind == "plugin":
+                    src["plugin"] = plugin
+                if _stream is not None:
+                    src["stream"] = _stream
+                if kind == "plugin" or _stream is not None:
+                    src["source_id"] = _digest(canonical(src).encode())
+                known[identity(src)] = src
             if sum(s["bytes"] for s in known.values()) > max_bytes:
                 raise ValueError("SOURCE_BUDGET")
             ordered = sorted(known.values(), key=lambda item: item["source_id"])
@@ -540,6 +577,10 @@ def evidence_many(root, case_id, snapshot_id, event_ids):
                 item.update(kind=profile["kind"], offset=row["offset"],
                             coordinate=profile.get("coordinate", "line"),
                             offset_us=profile.get("offset_us", 0), uncertainty_us=profile.get("uncertainty_us", 0))
+                if "stream" in profile:
+                    mark = profile["stream"]
+                    item.update(stream_generation=mark["generation"], stream_offset=mark["start"]+row["offset"],
+                                stream_line_no=mark["lines_before"]+row["line_no"])
                 if row["status"] == "added":
                     item["raw"] = None
                     records[row["event_id"]] = item

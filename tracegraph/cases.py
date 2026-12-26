@@ -46,8 +46,10 @@ def _audit(root, case):
     return db
 
 
-def record(root, case, action, snapshot, run_id=None, detail=""):
+def record(root, case, action, snapshot, run_id=None, detail="", *, user=None):
     """Only references and action codes. Never persist searches, prompts or passwords."""
+    if user:
+        detail = canonical(dict(operator=user, value=detail))
     with closing(_audit(root, case)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         prior = db.execute("SELECT seq,digest FROM log ORDER BY seq DESC LIMIT 1").fetchone()

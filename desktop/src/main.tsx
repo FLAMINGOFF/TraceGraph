@@ -3,17 +3,20 @@ import { createRoot } from 'react-dom/client'
 import {
   AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, ChevronDown, CircleHelp, Crosshair,
   Database, Download, Eye, EyeOff, FileUp, FolderOpen, Globe2, HardDrive, Loader2, Moon,
-  Play, RotateCcw, ShieldCheck, SlidersHorizontal, Sun, X,
+  Lock, FlaskConical, Play, RotateCcw, ShieldCheck, SlidersHorizontal, Sun, X,
 } from 'lucide-react'
 import { call } from './bridge'
-import { CaseItem, CaseRef, Clock, EventRow, ExportOptions, Run, Params, Trace, Translate, abbreviated, defaults, original, privateView } from './model'
+import { CaseItem, CaseRef, Clock, ImportOptions, EventRow, ExportOptions, Run, Params, Trace, Translate, abbreviated, defaults, original, privateView } from './model'
 import { Timeline } from './Panels'
 import Investigation from './Investigation'
 import { CaseActions } from './Manager'
 import Graph from './Graph'
-import Dialogs, { DialogName } from './Dialogs'
+import Studio from './Studio'
+import {Login} from './Access'
+import Dialogs, { DialogName, Modal } from './Dialogs'
 import './styles.css'
 import './workspace.css'
+import './v2.css'
 
 const demoName = 'Demo-01'
 const getPref = (key: string) => {
@@ -51,8 +54,8 @@ function App() {
   const [clock, adjust] = useState<Clock>({})
   const [selection, setSelection] = useState<EventRow>()
   const [result, display] = useState<Result>()
-  const [dialog, modal] = useState<DialogName>()
-  const open = (name?: DialogName) => { play(false); adjust({}); modal(name) }
+  const [dialog, modal] = useState<DialogName|'studio'>()
+  const open = (name?: DialogName|'studio') => { play(false); adjust({}); modal(name) }
   const [inspection, inspect] = useState(0)
   const select = (event: EventRow) => {
     play(false)
@@ -127,6 +130,11 @@ function App() {
   }
 
   const activate = async (id: number, name?: string, seedId?: string, sid?: string, saved?: Run) => {
+    if(current?.protected&&!current.locked&&name!==current.case_id) {
+      await call('lock',{case_id:current.case_id})
+      if (id!==job.current) return
+      clearLocked()
+    }
     const loaded: CaseItem[] = (await call('cases')).cases
     if (id !== job.current) return
     if (!loaded.length && !name) {
@@ -134,11 +142,12 @@ function App() {
       if (id === job.current) await activate(id, created.case_id, created.seed)
       return
     }
-    const selected = name ? loaded.find(c => c.case_id === name) : loaded[0]
+    const selected = name ? loaded.find(c => c.case_id === name) : loaded.find(c=>!c.locked) || loaded[0]
     if (!selected) throw new Error('CASE_NOT_FOUND')
     const ref = {case_id: selected.case_id, snapshot_id: sid || selected.snapshot_id}
     showCases(loaded); setCase(selected); setRef(ref); reveal(false)
     display(undefined); setSelection(undefined); focus(false); spotlight([])
+    if (selected.locked) { setRef(undefined); return }
     if (saved) {
       const data: Trace = await call('rerun', { ...ref, run_id: saved.run_id })
       if (id !== job.current) return
@@ -166,9 +175,39 @@ function App() {
   })
   const loadCase = (name?: string) => run('open', id => activate(id, name))
   const reopen: CaseActions['reopen'] = (name, sid, saved, event) => run('open', id => activate(id,name,event,sid,saved))
+  const clearLocked = () => {
+    setCase(prev=>prev&&({...prev,locked:true,count:0,snapshot_id:'',role:undefined,user:undefined}))
+    showCases(prev=>prev.map(c=>c.case_id===current?.case_id?{...c,locked:true,count:0,snapshot_id:'',role:undefined,user:undefined}:c))
+    display(undefined);setSelection(undefined);setRef(undefined);reveal(false);focus(false);spotlight([]);open()
+  }
+  useEffect(()=>{
+    if(!current?.protected || current.locked)return
+    const clear=()=>{++job.current;wait(undefined);clearLocked();fail('');notify('')}
+    const expired=(e:Event)=>{if((e as CustomEvent).detail===current.case_id)clear()}
+    let timer:number
+    const reset=(e?:Event)=>{
+      if(e&&(e as CustomEvent).detail!==current.case_id)return
+      clearTimeout(timer)
+      timer=window.setTimeout(()=>{clear();void call('lock',{case_id:current.case_id}).catch(()=>fail('LOCK_FAILED'))},15*60*1000)
+    }
+    reset()
+    window.addEventListener('tg-lock',expired)
+    window.addEventListener('tg-use',reset)
+    return ()=>{clearTimeout(timer);window.removeEventListener('tg-lock',expired);window.removeEventListener('tg-use',reset)}
+  },[current])
   const managed: CaseActions['managed'] = (method, params) => run('manage', async id => {
+    if(method==='lock')clearLocked()
     const res = await call(method,params)
     if (id !== job.current || res.cancelled) return
+    if(method==='watch'){
+      notify(t('已启动后台跟踪，前往案件管理 → 跟踪查看。','Monitor started. Open Case manager → Jobs to view.')+' #'+res.id)
+      return
+    }
+    if (method==='unlock' || method==='lock' || method==='protect'){
+      if(method==='protect')clearLocked()
+      await activate(id,params.case_id as string)
+      return
+    }
     if (method === 'remove') {
       setCase(undefined); setRef(undefined); setSelection(undefined); display(undefined)
       await activate(id)
@@ -177,7 +216,7 @@ function App() {
     if (id === job.current) notify(method === 'seal' ? t('加密备份已保存。','Encrypted archive saved.') :
       method === 'restore' ? t('案件已恢复。','Case restored.') : t('已删除案件的本地副本。','Managed copies deleted.'))
   })
-  const add = (case_id: string, kind: string, clock: Clock) => run('import', async id => {
+  const add = (case_id: string, kind: string, clock: ImportOptions) => run('import', async id => {
     const res = await call('import', { case_id, kind, ...clock })
     if (id !== job.current || res.cancelled) return
     const c = res.counts
@@ -230,7 +269,9 @@ function App() {
         <ChevronDown/>
       </button>
       <div className="flex" />
-      {refCase && refCase.case_id !== demoName && <button className="language" data-action="privacy"
+      {current?.protected && !current.locked && <button className="icon" data-action="lock" title={t('锁定案件','Lock case')+' · '+current.role}
+        onClick={()=>managed('lock',{case_id:current.case_id})}><Lock/></button>}
+      {refCase && refCase.case_id !== demoName && current?.role!=='viewer' && <button className="language" data-action="privacy"
         aria-pressed={revealed} onClick={() => {play(false);reveal(!revealed)}}>
         {masked ? <Eye/> : <EyeOff/>}
         {masked ? t('本地显示原值', 'Reveal locally') : t('恢复脱敏', 'Mask values')}
@@ -241,7 +282,7 @@ function App() {
         onClick={() => theme(!light)}>{light ? <Moon/> : <Sun/>}</button>
       <span className="divider" />
       <button className="outline" data-action="import" onClick={() => open('import')}><FileUp/>{t('导入数据','Import')}</button>
-      <button className="primary" data-action="export" disabled={!trace} onClick={() => open('export')}>
+      <button className="primary" data-action="export" disabled={!trace || current?.role==='viewer'} onClick={() => open('export')}>
         <Download/>{t('导出报告','Export report')}
       </button>
     </header>
@@ -257,7 +298,9 @@ function App() {
           onClick={() => submit({ ...query, direction: 'forward' })}>{t('正向追踪','Forward')}<ArrowRight/></button>
       </div>
       <div className="flex"/>
-      <button data-action="strict" className="strict" role="switch" aria-checked={query.strict} disabled={!seed}
+      <button data-action="studio" className="outline studioButton" disabled={!trace} onClick={()=>open('studio')}>
+        <FlaskConical/>{t('调查工作台','Workbench')}</button>
+      <button data-action="strict"  className="strict" role="switch" aria-checked={query.strict} disabled={!seed}
         title={t('开启后排除可能依赖，只保留观察和规则推导', 'Exclude candidate relationships')}
         onClick={() => submit({ ...query, strict: !query.strict })}>
         <span className="switch"/>{t('严格视图','Strict view')}<CircleHelp/>
@@ -270,11 +313,12 @@ function App() {
     <div className="workspace">
       {refCase && !full && <Timeline view={view} key={JSON.stringify([refCase, masked])} refCase={refCase} active={selection} seed={seed?.id} trace={trace}
         t={t} restart={restart} select={select}/>}
-      {trace && seed ? <Graph key={trace.run_id} path={path} spotlight={showPath}
+      {trace && seed ? <Graph locked={current?.role==='viewer'} key={trace.run_id} path={path} spotlight={showPath}
         playing={playing} play={play} onStep={advance} view={view} trace={trace} seed={seed.id} active={selection?.id} t={t} full={full}
         select={select} restart={restart} toggle={() => focus(!full)} expand={() => open('limits')} /> :
         <div className="placeholder">
-          {!busy && <>
+          {!busy && current?.locked && <Login key={current.case_id} t={t} selected={current} managed={managed}/>}
+          {!busy && !current?.locked && <>
             <Database size={38}/>
             <h2>{t('暂无事件关系图','No event graph yet')}</h2>
             <p>{t('导入事件数据，或从时间线选择查询起点。','Import a file or trace from a timeline event.')}</p>
@@ -304,7 +348,14 @@ function App() {
       </button>}
       <span className="footHint"><ShieldCheck/>{t('关联不代表内容来源已证实','A link does not prove content origin')}</span>
     </footer>
-    {dialog && <Dialogs name={dialog} cases={cases} current={refCase} path={path} clock={clock} t={t} query={query} truncated={!!trace?.continuation}
+    {dialog==='studio' && refCase && trace && seed && current && <Modal title={t('调查工作台','Investigation workbench')} close={()=>open()}>
+      <Studio {...{refCase, current, trace, seed, query, view, masked, t}} active={selection||seed} inspect={id=>{
+        const event=trace.events.find(row=>row.id===id)
+        if(event){select(event);open()}
+        else reopen(refCase.case_id,refCase.snapshot_id,undefined,id)
+      }}/>
+    </Modal>}
+    {dialog && dialog!=='studio' && <Dialogs eventId={selection?.id} name={dialog} cases={cases} current={refCase} path={path} clock={clock} t={t} query={query} truncated={!!trace?.continuation}
       close={() => open(undefined)} apply={params => submit(params)} reopen={reopen} managed={managed} demo={showDemo} add={add} confirmExport={exportBundle}/>}
     {busy && <div className="veil">
       <div className="busy" role="status"><Loader2 className="spin"/>{status[busy]}…

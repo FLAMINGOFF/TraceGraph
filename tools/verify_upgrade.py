@@ -1,4 +1,4 @@
-"""Check a local 1.0 distribution with synthetic data, optionally upgrading a 0.1 case.
+"""Check a local 2.0 distribution with synthetic data, optionally upgrading a 0.1 or 1.0 case.
 
 Point --legacy only at a trusted checkout. It runs that copy's Python CLI.
 No log files are required and all cases are created in temporary directories.
@@ -115,7 +115,7 @@ def upgrade(binary, home, env, legacy):
         return json.loads(subprocess.check_output(cmd, cwd=legacy, timeout=120))
 
     original = old("import", "--case", "Upgrade", "--source", "replay", str(source))
-    assert original["parser"] == "tracegraph.sources/2" and original["parquet"]
+    assert original["parser"] in {"tracegraph.sources/2", "tracegraph.sources/3"} and original["parquet"]
     saved = old("trace", "--case", "Upgrade", "--seed", "e5")
     demo = old("demo")
     previous = old("trace", "--case", "Demo-01", "--seed", demo["seed"], "--max-hops", "7")
@@ -135,7 +135,7 @@ def upgrade(binary, home, env, legacy):
         ("snapshots", ref), ("rerun", run), ("attest", ref), ("manifest", ref)])
     assert state["snapshot_id"] == fresh["snapshot_id"]
     assert len(history["snapshots"]) == 2 and prior == saved and attested["verified"]
-    print("PASS 0.1 demo and case, time correction, two snapshots and 1.0 archive replay")
+    print("PASS 0.1 or 1.0 demo and case, time correction, two snapshots and 2.0 archive replay")
 
 
 def main():
@@ -143,7 +143,7 @@ def main():
         raise SystemExit("Run without -O to enable verification")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
-    parser.add_argument("--legacy", type=Path, help="trusted 0.1 checkout with its original fixtures")
+    parser.add_argument("--legacy", type=Path, help="trusted 0.1 or 1.0 checkout with its original fixtures")
     opt = parser.parse_args()
     binary = opt.binary.resolve(strict=True)
     with tempfile.TemporaryDirectory() as tmp:

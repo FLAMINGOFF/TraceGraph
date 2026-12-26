@@ -17,7 +17,7 @@ export type EventRow = {
 }
 
 export type CaseRef = { case_id: string; snapshot_id: string }
-export type CaseItem = CaseRef & { count: number; updated: number }
+export type CaseItem = CaseRef & { count: number; updated: number; protected?:boolean; locked?:boolean; user?:string; role?:string }
 export type Params = {
   direction: 'forward' | 'backward'
   strict: boolean
@@ -120,7 +120,8 @@ export function privateView(): View {
 }
 
 export type Clock = { offset_us?: number; uncertainty_us?: number }
-export type ExportOptions = { event_ids?: string[]; formats: string[]; privacy: 'standard' | 'minimal' }
+export type ImportOptions = Clock & {plugin?:string;user?:string;password?:string}
+export type ExportOptions = { brief?:boolean; event_ids?: string[]; formats: string[]; privacy: 'standard' | 'minimal' }
 export type Snapshot = { snapshot_id: string; created: number; count: number; source_count: number; current: boolean }
 export type Run = Partial<Params> & { snapshot_id: string; run_id: string; created: number; seed: string }
 export type Finding = { event_id: string; title: string; level: string; rule_id: string; techniques: string[] }

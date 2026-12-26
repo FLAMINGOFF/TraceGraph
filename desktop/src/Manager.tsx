@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Archive, ArrowRight, Check, ChevronRight, CircleCheck, FileDiff, Folder, History, Loader2, Lock, RotateCcw, ShieldCheck, Trash2, Unlock } from 'lucide-react'
+import { Archive, ArrowRight, Radio, Check, ChevronRight, CircleCheck, FileDiff, Folder, History, Loader2, Lock, RotateCcw, ShieldCheck, Trash2, Unlock } from 'lucide-react'
+import { Jobs } from './Live'
+import { Access } from './Access'
 import { call } from './bridge'
 import { CaseItem, CaseRef, EventRow, Run, Snapshot, Translate, codeOf, opInfo, utc } from './model'
 
@@ -8,16 +10,16 @@ type Diff = { added: number; removed: number; changed: number; added_edges: numb
   samples: { change: string; event: EventRow }[] }
 type Verification = { verified:boolean; snapshots:number; sources:number; runs:number; head:string }
 type Audit = { verified: boolean; entries: { at: number; action: string; detail?: string; snapshot_id: string; run_id?: string; digest: string }[] }
-type Tab = 'cases' | 'history' | 'audit' | 'secure'
-type Operation = 'seal' | 'restore' | 'remove'
+type Tab = 'cases' | 'history' | 'audit' | 'secure' | 'access' | 'jobs'
+type Operation = 'seal' | 'restore' | 'remove' | 'lock' | 'unlock' | 'protect' | 'watch'
 
 export type CaseActions = {
   reopen: (name?: string, sid?: string, run?: Run, seed?: string) => void
   managed: (method: Operation, params: Record<string, unknown>) => void
 }
 
-export function Manager({ t, current, cases, demo, reopen, managed }: CaseActions & {
-  t: Translate; current?: CaseRef; cases: CaseItem[]; demo: () => void
+export function Manager({ t, current, cases, demo, reopen, managed, eventId }: CaseActions & {
+  t: Translate; current?: CaseRef; eventId?:string; cases: CaseItem[]; demo: () => void
 }) {
   const [tab, switchTo] = useState<Tab>('cases')
   const [history, list] = useState<HistoryData>()
@@ -34,6 +36,7 @@ export function Manager({ t, current, cases, demo, reopen, managed }: CaseAction
   const [name, identify] = useState('')
   const [pending, wait] = useState(false)
   const selected = cases.find(c => c.case_id === current?.case_id)
+  const viewer = selected?.role==='viewer'
   const historical = !!selected && selected.snapshot_id !== current?.snapshot_id
   const demoActive = current?.case_id === 'Demo-01'
   const wrongId = name.toLowerCase() === 'demo-01' || !/^[A-Za-z0-9_-]{1,64}$/.test(name) || cases.some(c => c.case_id.toLowerCase() === name.toLowerCase())
@@ -76,16 +79,17 @@ export function Manager({ t, current, cases, demo, reopen, managed }: CaseAction
 
   const tabs = [
     ['cases', Folder, t('案件', 'Cases')], ['history', History, t('快照与查询','History')],
-    ['audit', ShieldCheck, t('审计','Audit')], ['secure', Archive, t('保管','Storage')],
+    ['audit', ShieldCheck, t('审计','Audit')], ['access', Lock, t('权限','Access')], ['secure', Archive, t('保管','Storage')], ['jobs',Radio,t('跟踪','Jobs')],
   ] as const
   return <div className="manager">
     <div className="segment tabs">{tabs.map(([id, Icon, label]) =>
       <button key={id} data-action={'manage-' + id} aria-pressed={tab === id}
-        disabled={checking || (!current && (id === 'history' || id === 'audit'))}
-        onClick={() => { clear(); verified(undefined); assign(''); switchTo(id); action(demoActive || historical || !current ? 'restore' : 'seal') }}>
+        disabled={checking || id==='access' && (!current || demoActive || historical && !selected?.protected) || (!current && (id === 'history' || id === 'audit'))}
+        onClick={() => { clear(); verified(undefined); assign(''); switchTo(id); action(demoActive || viewer || historical || !current ? 'restore' : 'seal') }}>
         <Icon/>{label}
       </button>)}</div>
-    {tab !== 'cases' && current && <div className="trail">
+    {tab==='jobs' && <Jobs t={t} open={reopen}/>}
+    {tab !== 'cases' && tab!=='jobs' && current && <div className="trail">
       <Folder/>{current.case_id}<ChevronRight/><code>{current.snapshot_id.slice(0,10)}</code>
       {historical && <span className="warning">{t('历史快照','Earlier snapshot')}</span>}
     </div>}
@@ -93,8 +97,8 @@ export function Manager({ t, current, cases, demo, reopen, managed }: CaseAction
     {tab === 'cases' && <>
       <div className="caseItems">
         {cases.map(c => <button key={c.case_id} onClick={() => reopen(c.case_id)}>
-          <Folder size={18}/><div><strong>{c.case_id}</strong>
-            <span className="small mono">{c.count.toLocaleString()} {t('条记录', 'records')} · {utc(c.updated * 1000).slice(0,16)} UTC</span>
+          {c.protected?(c.locked?<Lock/>:<Unlock/>):<Folder size={18}/>}<div><strong>{c.case_id}</strong>
+            <span className="small mono">{c.locked?t('已锁定','Locked'):c.count.toLocaleString()+' '+t('条记录', 'records')} · {utc(c.updated * 1000).slice(0,16)} UTC</span>
           </div>
           {current?.case_id === c.case_id && !historical ? <Check size={17} /> : <ChevronRight size={17}/>}
         </button>)}
@@ -165,7 +169,7 @@ export function Manager({ t, current, cases, demo, reopen, managed }: CaseAction
             <input data-action="custodian" value={custodian} onChange={e=>assign(e.target.value)} maxLength={64} autoComplete="off"/>
           </label>
           <p className="muted">{t('代号将写入本地审计记录。此操作不会发送文件。','The alias will be stored in the local audit log. No files are sent.')}</p>
-          <button className="primary" data-action="transfer" disabled={checking || !/^[A-Za-z0-9_-]{1,64}$/.test(custodian)}>
+          <button className="primary" data-action="transfer" disabled={viewer || checking || !/^[A-Za-z0-9_-]{1,64}$/.test(custodian)}>
             {t('核验并登记','Verify & record')}
           </button>
         </form>
@@ -176,11 +180,12 @@ export function Manager({ t, current, cases, demo, reopen, managed }: CaseAction
       </div>)}</div>
       <p className="muted">{t('核验仅反映本机记录的一致性，无法单独证明采集来源。','Local integrity alone does not verify collection provenance.')}</p>
     </>}
+    {tab === 'access' && selected && current && <Access {...{selected,t,managed,reopen,eventId}} snapshot_id={current.snapshot_id}/>}
     {tab === 'secure' && <>
       <div className="segment tabs">{([['seal',Lock,t('加密备份','Encrypt')],['restore',Unlock,t('恢复备份','Restore')],
         ['remove',Trash2,t('删除案件','Delete case')]] as const).map(([mode,Icon,label]) => <button
           key={mode} aria-pressed={method === mode} data-action={'storage-'+mode}
-          disabled={mode !== 'restore' && (historical || !selected || demoActive)}
+          disabled={mode !== 'restore' && (historical || !selected || demoActive || viewer || mode==='remove' && selected.protected)}
           onClick={() => { clear(); action(mode) }}><Icon/>{label}</button>)}
       </div>
       <form onSubmit={e => {
@@ -196,7 +201,7 @@ export function Manager({ t, current, cases, demo, reopen, managed }: CaseAction
           </label>
         </> : <>
           <p className="muted">{method === 'seal'
-            ? t('另存加密归档。工作目录中的副本仍为明文。请妥善保存密码，丢失后无法找回。','Save an encrypted archive. Working copies remain unencrypted. Keep your password safe. It cannot be recovered.')
+            ? selected?.protected ? t('此归档有独立密码。恢复归档会创建普通案件，需重新配置访问权限。','The archive uses a separate password. Restoring creates a regular case. Configure access again after restoring.') : t('另存加密归档。工作目录中的副本仍为明文。请妥善保存密码，丢失后无法找回。','Save an encrypted archive. Working copies remain unencrypted. Keep your password safe. It cannot be recovered.')
             : t('从 .tgcase 恢复原案件。已存在的案件不会被覆盖。','Restore a .tgcase archive with its original ID. Existing cases cannot be overwritten.')}</p>
           {method === 'restore' && <label>{t('原案件 ID','Original case ID')}
             <input value={name} required autoComplete="off" maxLength={64} onChange={e => identify(e.target.value)}/>

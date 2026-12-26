@@ -17,7 +17,7 @@ CHUNK = 1024 * 1024
 MAX_TOTAL = 128 * 1024**3
 HASH = r"[0-9a-f]{64}"
 PART = r"events/day=\d{4}-\d\d-\d\d/bucket=[0-9a-f]/part-\d+-\d+\.parquet"
-SAFE = re.compile(rf"HEAD|audit\.sqlite|sources/{HASH}|runs/{HASH}\.json|"
+SAFE = re.compile(rf"HEAD|notes\.json|audit\.sqlite|sources/{HASH}|runs/{HASH}\.json|"
                   rf"snapshots/{HASH}/(?:manifest\.json|index\.sqlite|{PART})")
 
 
@@ -45,16 +45,16 @@ def _stream():
     return api.crypto_secretstream_xchacha20poly1305_state()
 
 
-def seal(root, case, sid, params, cancelled):
+def seal(root, case, sid, params, cancelled, *, master=None):
     b, _, kdf = _deps()
     folder = Path(params['path'])
-    if not folder.is_dir() or folder.is_symlink() or folder.resolve().is_relative_to(root.resolve()):
+    if not folder.is_dir() or folder.is_symlink() or (master is None and folder.resolve().is_relative_to(root.resolve())):
         raise ValueError('INVALID_EXPORT_LOCATION')
     base = store._case(root, case)
     if store.current(root, case) != sid:
         raise ValueError("ARCHIVE_CURRENT_ONLY")
     salt = secrets.token_bytes(kdf.SALTBYTES)
-    key = _derive(kdf, params.get('password'), salt)
+    key = master if master is not None else _derive(kdf, params.get('password'), salt)
     state = _stream()
     header = b.crypto_secretstream_xchacha20poly1305_init_push(state, key)
     dest = folder / ("TraceGraph-"+secrets.token_hex(8)+".tgcase")
@@ -105,7 +105,7 @@ def seal(root, case, sid, params, cancelled):
     return dict(ok=True, folder=dest.name, files=len(files))
 
 
-def restore(root, case, params, cancelled):
+def restore(root, case, params, cancelled, *, master=None):
     b, err, kdf = _deps()
     dest = store._case(root, case)
     src = Path(params['path'])
@@ -125,7 +125,8 @@ def restore(root, case, params, cancelled):
 
         if read(len(MAGIC)) != MAGIC:
             raise ValueError("ARCHIVE_INVALID")
-        key = _derive(kdf, params.get('password'), read(kdf.SALTBYTES))
+        salt = read(kdf.SALTBYTES)
+        key = master if master is not None else _derive(kdf, params.get('password'), salt)
         state = _stream()
         header = read(b.crypto_secretstream_xchacha20poly1305_HEADERBYTES)
         b.crypto_secretstream_xchacha20poly1305_init_pull(state, header, key)

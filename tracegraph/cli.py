@@ -15,7 +15,9 @@ from .adapters import KINDS
 
 METHODS = ('cases', 'demo', 'import', 'trace', 'search', 'evidence', 'export', 'rerun',
            'continue', 'manifest', 'reconcile', 'snapshots', 'diff', 'audit', 'transfer',
-           'attest', 'seal', 'restore', 'remove', 'scan', 'analyze', 'compare', 'ask')
+           'attest', 'seal', 'restore', 'remove', 'scan', 'analyze', 'compare', 'ask',
+           'protect', 'lock', 'unlock', 'members', 'grant', 'revoke', 'note', 'notes',
+           'sign', 'verify', 'counterfactual', 'models', 'poll', 'timeline')
 
 
 def error_code(exc):
@@ -26,6 +28,7 @@ def error_code(exc):
 
 def serve(root, source, sink):
     """Newline-delimited messages. Request IDs correlate out-of-order replies."""
+    from .jobs import Monitors
     active = {}
     lock = threading.Lock()
     output = threading.Lock()
@@ -38,7 +41,16 @@ def serve(root, source, sink):
 
     def handle(i, method, params, stop):
         try:
-            result = service.dispatch(root, method, params, stop.is_set)
+            if method == 'watch':
+                result = jobs.start(params, stop.is_set)
+            elif method == 'jobs':
+                result = jobs.list()
+            elif method == 'control':
+                result = jobs.control(params)
+            else:
+                if method in ('lock','protect','remove','unlock'):
+                    jobs.close(params.get('case_id'))
+                result = service.dispatch(root, method, params, stop.is_set)
             send(i, result=result)
         except Exception as error:
             send(i, error='CANCELLED' if stop.is_set() else error_code(error))
@@ -46,7 +58,7 @@ def serve(root, source, sink):
             with lock:
                 active.pop(i, None)
 
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    with Monitors(root) as jobs, ThreadPoolExecutor(max_workers=4) as pool:
         for line in source:
             req_id = None
             try:
@@ -66,7 +78,7 @@ def serve(root, source, sink):
                             if m not in ('remove', 'transfer') and idx == params.get('target', idx):
                                 stop.set()
                     send(req_id, result={'cancelled': True})
-                elif method in METHODS:
+                elif method in METHODS or method in ('watch', 'jobs', 'control'):
                     flag = threading.Event()
                     with lock:
                         if req_id in active or len(active) >= 32:
@@ -95,8 +107,47 @@ def cli(argv):
             'TRACEGRAPH_HOME', Path.home() / '.tracegraph' / 'cases')))
         if name in ('cases', 'demo', 'ipc'):
             continue
+        if name == "verify":
+            cmd.add_argument("--from", dest="path", type=Path, required=True)
+            cmd.add_argument("--fingerprint", required=True)
+            cmd.add_argument("--evidence", dest="originals", type=Path, action="append", default=[])
+            continue
         cmd.add_argument('--case', dest='case_id', required=True)
+        cmd.add_argument('--as-user', help="unlock an encrypted case for this command only")
+        if name in ('protect', 'grant', 'revoke', 'unlock'):
+            cmd.add_argument('--user', required=True)
+        if name == 'protect':
+            cmd.add_argument('--confirm', required=True)
+        if name == 'grant':
+            cmd.add_argument('--role', choices=['viewer','analyst','admin'], required=True)
+        if name == 'note':
+            cmd.add_argument('--assignee')
+            cmd.add_argument('--event', dest='event_id')
+        if name in ('import', 'poll'):
+            cmd.add_argument('--plugin', type=Path)
+        if name == 'poll':
+            cmd.add_argument('--kind', required=True, choices=sorted(KINDS))
+            cmd.add_argument('--path', required=True, type=Path)
+            cmd.add_argument('--interval', type=int, default=5)
+            cmd.add_argument('--follow', action='store_true')
+            cmd.add_argument('--offset-us', type=int, default=0)
+            cmd.add_argument('--uncertainty-us', type=int, default=0)
+        if name == 'models':
+            cmd.add_argument('--algorithm', choices=['all','sage','gat','temporal','autoencoder','forest','transformer'],default='all')
+        if name == 'counterfactual':
+            cmd.add_argument('--exclude',action='append')
+            cmd.add_argument('--host-offsets',type=Path,help="JSON host to signed microsecond correction")
+            cmd.add_argument('--rank',action='store_true')
+            cmd.add_argument('--strict',action='store_true',default=None)
+        if name in ('ask','timeline'):
+            cmd.add_argument('--start',type=int)
+            cmd.add_argument('--end',type=int)
+        if name == 'timeline':
+            cmd.add_argument('--seed')
+            cmd.add_argument('--limit', type=int, default=300)
+            cmd.add_argument('--offset', type=int, default=0)
         if name == 'import':
+            cmd.add_argument('--owner',dest='user',help="create encrypted case owned by this user")
             cmd.add_argument('--source', action='append', nargs=2, metavar=('FORMAT','PATH'),
                              help='repeatable: '+', '.join(sorted(KINDS)), required=True)
             cmd.add_argument('--sqlite-only', action='store_true')
@@ -120,11 +171,12 @@ def cli(argv):
         if name in ('trace','continue'):
             for arg in ('max-hops','max-events','max-edges'):
                 cmd.add_argument('--'+arg, type=int)
-        if name in ('rerun', 'continue', 'export', 'analyze','ask','compare'):
+        if name in ('rerun', 'continue', 'export', 'analyze','ask','compare','models','counterfactual','sign'):
             cmd.add_argument('--run', dest='run_id', required=True)
-        if name in ('export', 'seal'):
+        if name in ('export', 'seal', 'sign'):
             cmd.add_argument('--to', dest='path', required=True, type=Path)
-        if name == 'export':
+        if name in ('export','sign'):
+            cmd.add_argument('--brief',action='store_true')
             cmd.add_argument('--event', dest='event_ids', action='append')
             cmd.add_argument('--format', dest='formats', action='append', choices=['html','pdf','docx'])
             cmd.add_argument('--privacy', choices=['standard','minimal'], default='standard')
@@ -147,6 +199,7 @@ def cli(argv):
             cmd.add_argument('--gnn', action='store_true')
             cmd.add_argument('--anchors', type=Path, help='JSON clock reference pairs')
         if name == 'ask':
+            cmd.add_argument('--snapshot-search', action='store_true')
             cmd.add_argument('--question', required=True)
             cmd.add_argument('--language', choices=['en','zh'], default='zh')
             cmd.add_argument('--model', action='store_true', help='allow topic selection via local model')
@@ -160,19 +213,42 @@ def cli(argv):
             args['sources'] = [(kind, Path(path)) for kind, path in args.pop('source')]
             if args.pop('sqlite_only'):
                 args['parquet'] = False
-        if method in ('seal','restore'):
-            from getpass import getpass
-            args['password'] = getpass('Archive passphrase: ')
-            if method=='seal' and getpass('Repeat passphrase: ') != args['password']:
+        from getpass import getpass
+        actor = args.pop('as_user', None)
+        if actor:
+            service.dispatch(root, 'unlock', dict(case_id=args['case_id'], user=actor,
+                             password=getpass('Case passphrase: ')))
+        if method == 'note':
+            args['text'] = input('Note: ')
+        if method == "sign" and not args.get("formats"):
+            args.pop("formats", None)
+        if method in ('seal','restore','protect','unlock','sign','grant') or (method=='import' and args.get('user')):
+            label = ('Signing key' if method=='sign' else 'Archive' if method in ('seal','restore') else 'Member')
+            args['password'] = getpass(label + ' passphrase: ')
+            if method not in ('restore','unlock') and getpass('Repeat passphrase: ') != args['password']:
                 raise ValueError('PASSWORD_MISMATCH')
-        for field in ('rules','anchors'):
+        for field in ('rules','anchors','host_offsets','plugin'):
             path = args.get(field)
             if path:
                 if not path.is_file() or path.stat().st_size > 256*1024:
                     raise ValueError('INVALID_SOURCE')
                 data = path.read_text('utf-8')
-                args[field] = json.loads(data) if field=='anchors' else data
-        result = service.dispatch(root, method, {k:v for k,v in args.items() if v is not None})
+                args[field] = data if field in ('rules', 'plugin') else json.loads(data)
+        follow = args.pop('follow', False)
+        interval = args.pop('interval', 5)
+        if not 1 <= interval <= 3600:
+            raise ValueError('INVALID_RANGE')
+        params = {k:v for k,v in args.items() if v is not None}
+        if follow:
+            import time
+            try:
+                while True:
+                    result = service.dispatch(root, method, params)
+                    print(json.dumps(result, ensure_ascii=True, separators=(',', ':')), flush=True)
+                    time.sleep(interval)
+            except KeyboardInterrupt:
+                return 0
+        result = service.dispatch(root, method, params)
         if method == 'evidence' and not args['show_raw']:
             result.pop('raw', None)
         print(json.dumps(result, ensure_ascii=True, separators=(',', ':')))

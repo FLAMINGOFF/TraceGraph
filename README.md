@@ -2,20 +2,22 @@
 
 本地离线的事件溯源与依赖图调查工作台。用一条已知事件定位可能的上游输入，或追踪后续影响，再回到原始日志逐行核对。仅用于已获授权的离线数据。
 
-![TraceGraph 桌面工作台实测画面，合成案件 Demo-01](docs/figures/desktop-v1.png)
+![TraceGraph 2.0 实测，按主机分区回放合成演示案件](docs/figures/orbit-v2.png)
 
-**1.0.0 桌面验收版 · 无发布者签名或公证** · [使用手册](docs/WORKBENCH.md) · [桌面构建与验证](docs/DESKTOP.md) · [实测进度](PROGRESS.md) · [原始设计](docs/DESIGN.md) · [查询基准](docs/BENCHMARK.md) · [故障实验](docs/EVALUATION.md)
+**2.0.0 桌面测试版** · [使用手册](docs/WORKBENCH.md) · [构建与验证](docs/DESKTOP.md) · [验收记录](PROGRESS.md) · [设计文档](docs/DESIGN.md) · [变更范围](TASKS.md)
 
-[1.0.0 构建产物](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51865827496)提供 Apple Silicon、Windows x64 和 Linux x64 三种测试包，按工作流设置保留 14 天。[独立启动验证](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51866667597)通过。安装文件摘要见[验收记录](PROGRESS.md)。过期后可按构建说明在本地生成。
+面向受信任工作站上的个人与小组。支持中英文、深浅主题、二维图与三维主机图。测试安装包未使用发布者证书签名或 Apple 公证。首次使用建议先打开内置演示，使用真实数据前先阅读[加密与协作边界](docs/TEAM.md)。
 
 ## 调查工作流
 
-| 任务 | 如何使用 |
+| 任务 | 操作与边界 |
 |---|---|
-| 建案和导入 | [数据接入](docs/STORAGE.md)支持 EVTX、Sysmon、Auditd、Zeek、Suricata、经典 PCAP、CloudTrail、Azure、GCP 及原有 OpTC 来源。按来源指定时钟偏移与不确定范围。 |
-| 复核路径 | [分析面板](docs/ANALYTICS.md)展示规则命中、ATT&CK 标签、候选路径及评分依据。可导入受限 Sigma YAML、播放事件序列、折叠分组、查询本地助手并按引用返回证据。 |
-| 管理案件 | [案件菜单](docs/WORKBENCH.md)提供快照差异、查询重放、审计交接、加密归档和恢复。跨案命中只作线索。**工作目录仍为明文。** |
-| 离线实验 | [紧凑索引](docs/ADJACENCY.md)、[图模型实验](docs/ANALYTICS.md#图神经网络实验)与 [OpTC 留出评估](docs/OPTC.md)相互独立。未用真实留出集验证攻击识别效果。 |
+| 选择来源 | [基础格式](docs/STORAGE.md)包括 EVTX、Sysmon、Auditd、Zeek、Suricata、PCAP 和 OpTC。[扩展接入](docs/CLOUD.md)覆盖 AWS、Azure、GCP、AD、Kubernetes、Docker 和声明式 JSON 字段映射。 |
+| 持续更新 | [跟随文件](docs/STREAMING.md)支持本机后台轮询、暂停、续读及轮转识别。可以独立检索按时间分区的 Parquet 文件。 |
+| 复核关系 | 使用[路径与规则](docs/ANALYTICS.md)检查候选关系，跨主机时间线展示关联依据。[反事实分析](docs/TEAM.md#反事实分析)可以在副本上去掉观测或重设时钟，复算路径。 |
+| 提问与比较 | [调查助手](docs/AI.md)支持当前查询、快照范围检索和双语摘要。[六种模型](docs/MODELS.md)为复核排序，并列出无法评分的节点。 |
+| 小组交接 | [加密案件](docs/TEAM.md)可添加成员、分派笔记、撤权及离线验签。普通旧案继续按明文管理。签名导出需要单独管理签名密钥。 |
+| 检查实测结果 | [OpTC 双样本](docs/FIELD.md)、[查询基准](docs/BENCHMARK.md)、[压缩拓扑](docs/ADJACENCY.md)、[列式检索](docs/STREAMING.md#可复现测量)与[场景评估](docs/OPTC.md)各有不同输入及目标。 |
 
 ## 先看一个能复核的例子
 
@@ -56,7 +58,7 @@ python3 -m tracegraph continue --case Lab --run <run_id> --max-hops 12
 python3 -m tracegraph export --case Lab --run <run_id> --to <已有的案件目录外文件夹>
 ```
 
-命令行默认保存在 `~/.tracegraph/cases`，也可以在子命令后加 `--root` 或设置 `TRACEGRAPH_HOME`。桌面案件保存在应用数据目录下的 `cases`。案件目录包含明文证据副本，请使用受保护的本地磁盘，避免放入同步盘或 Git 仓库。命令行查询返回实际标识，只有 `evidence --show-raw` 会额外输出原始行。
+命令行默认保存在 `~/.tracegraph/cases`，也可以在子命令后加 `--root` 或设置 `TRACEGRAPH_HOME`。桌面案件保存在应用数据目录下的 `cases`。普通案件目录包含明文证据副本，加密案件运行时也会产生临时明文，请使用受保护的本地磁盘，避免放入同步盘或 Git 仓库。命令行查询返回实际标识，只有 `evidence --show-raw` 会额外输出原始行。
 
 ## 数据和证据边界
 
