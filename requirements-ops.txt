@@ -1,0 +1,6 @@
+# Optional coordination and ingest. Install separately from the desktop build.
+fido2==2.3.0
+PyJWT[crypto]==2.15.1
+cryptography==51.0.1
+confluent-kafka==2.16.2
+opentelemetry-sdk==1.46.2

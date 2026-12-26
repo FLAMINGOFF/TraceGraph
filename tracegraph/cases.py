@@ -46,7 +46,7 @@ def _audit(root, case):
     return db
 
 
-def record(root, case, action, snapshot, run_id=None, detail="", *, user=None):
+def record(root, case, action, snapshot, run_id=None, detail="", *, user=None, recorded_at=None):
     """Only references and action codes. Never persist searches, prompts or passwords."""
     if user:
         detail = canonical(dict(operator=user, value=detail))
@@ -54,7 +54,7 @@ def record(root, case, action, snapshot, run_id=None, detail="", *, user=None):
         db.execute("BEGIN IMMEDIATE")
         prior = db.execute("SELECT seq,digest FROM log ORDER BY seq DESC LIMIT 1").fetchone()
         seq, previous = prior if prior else (0, "0"*64)
-        row = dict(seq=seq+1, at=time.time_ns()//10**6, action=action, snapshot_id=snapshot,
+        row = dict(seq=seq+1, at=time.time_ns()//10**6 if recorded_at is None else recorded_at, action=action, snapshot_id=snapshot,
                    run_id=run_id, detail=detail, previous=previous)
         db.execute("INSERT INTO log VALUES (?,?,?,?,?,?,?,?)", (*row.values(), _hash(row)))
 

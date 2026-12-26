@@ -15,7 +15,8 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from tracegraph import graph, research, store  # noqa: E402
-from tracegraph.graph_models import Graph  # noqa: E402
+from tracegraph.graph_models import Graph
+from tracegraph.model_v4 import activity_scores  # noqa: E402
 from tracegraph.adapters import InvalidRow  # noqa: E402
 
 COMMIT = "64c9f9b2e1a15bf3c2789d89d93dc0724cb0d4fa"
@@ -89,14 +90,30 @@ def score(records, positive):
         db.executemany("INSERT INTO events VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", records)
         db.executescript(store.INDEXES)
         graph.build_graph(db)
-        rows = [dict(r) for r in db.execute("SELECT id,op,t FROM events ORDER BY t,id")]
+        rows = [dict(r) for r in db.execute("SELECT id,op,t,lo,hi,kind,host,actor,meta FROM events ORDER BY t,id")]
         links = [tuple(r) for r in db.execute("SELECT DISTINCT src,dst FROM edges LIMIT 6001")]
         check(len(links) <= 6000)
     g = Graph(rows, links)
     model, threshold = research.ready("sage")
     scores = research.percentages(model, g)
     flags = sum(x > threshold for x in scores.values())
+    # Retain the exact v3 benchmark. The two new channels are separate reports,
+    # never extra votes, inputs to calibration, or replacements for missing labels.
+    current, cut = research.ready("sage4")
+    predictions = research.percentages(current, g)
+    n = sum(v > cut for v in predictions.values())
+    peer = activity_scores(rows)
+    union = set(scores) | set(peer)
     return dict(training=research.TRAINING, threshold=threshold, sample=len(rows),
+                v4=dict(training=research.EXTENDED_TRAINING, threshold=cut, scored=len(predictions),
+                        abstained=len(rows)-len(predictions), flagged=n,
+                        positive_hit_rate=round(n/len(rows), 6) if positive else None,
+                        outside_vocabulary=len(rows)-len(g.ids), isolated=len(g.ids)-len(g.active),
+                        outside_training_context=len(g.active)-len(predictions)),
+                peer_context=dict(scored=len(peer), abstained=len(rows)-len(peer),
+                                  only_peer=len(set(peer)-set(scores)), shared=len(set(scores)&set(peer)),
+                                  v3_or_peer=len(union), neither=len(rows)-len(union),
+                                  v4_or_peer=len(set(predictions)|set(peer))),
                 recognized=len(g.ids), edges=len(links), scored=len(scores), flagged=flags,
                 abstained=len(rows)-len(scores), positive_hit_rate=round(flags/len(rows), 6) if positive else None,
                 scored_positive_hit_rate=round(flags/len(scores), 6) if positive and scores else None,

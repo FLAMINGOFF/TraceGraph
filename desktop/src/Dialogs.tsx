@@ -2,13 +2,14 @@ import { ReactNode, useEffect, useRef, useState } from 'react'
 import { FileUp, FolderPlus, FileText, Check, X } from 'lucide-react'
 import { CaseActions, Manager } from './Manager'
 import { Credentials, validLogin } from './Access'
+import {useApproval} from './Approvals'
 import { Live } from './Live'
 import { CaseItem, CaseRef, Clock, ImportOptions, ExportOptions, Params, Translate, defaults, utc } from './model'
 
 export type DialogName = 'cases' | 'import' | 'limits' | 'export'
 
 type DialogProps = CaseActions & {
-  eventId?:string
+  eventId?:string;runId?:string
   name: DialogName
   t: Translate
   cases: CaseItem[]
@@ -36,7 +37,7 @@ export function Modal({ title, close, children }: { title: string; close: () => 
     <div className="modal">
       <div className="nameBar">
         <h2 id="modal-title">{title}</h2>
-        <button className="icon" aria-label="×" onClick={close}><X/></button>
+        <button className="icon" aria-label={document.documentElement.lang==='en'?'Close':'关闭'} onClick={close}><X/></button>
       </div>
       {children}
     </div>
@@ -46,8 +47,9 @@ export function Modal({ title, close, children }: { title: string; close: () => 
 const dateText = (us?: number) => us == null ? '' : utc(us).slice(0, 23).replace(' ', 'T')
 const parseTime = (value: string) => value ? Date.parse(value + 'Z') * 1000 : undefined
 
-export default function Dialogs({ eventId, name, t, cases, current, close, query, truncated, apply, reopen, managed, demo, add, path, clock, confirmExport }: DialogProps) {
+export default function Dialogs({ runId, eventId, name, t, cases, current, close, query, truncated, apply, reopen, managed, demo, add, path, clock, confirmExport }: DialogProps) {
   const [params, change] = useState(query)
+  const approval=useApproval(t,name==='export'?cases.find(c=>c.case_id===current?.case_id):undefined,runId||'',current?.snapshot_id||'','export')
   const [kind, source] = useState('replay')
   const [existing, append] = useState('')
   const [newId, nameCase] = useState('')
@@ -192,9 +194,10 @@ export default function Dialogs({ eventId, name, t, cases, current, close, query
       </button>)}
     </div>
     <p className="muted">{t('默认包含 Markdown 摘要、证据索引、查询与校验清单。排除日志原文，分享前请检查仍可识别的信息。', 'Includes Markdown, evidence index, query and checksums. Raw logs are excluded. Review for identifying details before sharing.')}</p>
+    {approval.field}
     <div className="actions">
       <button className="outline" onClick={close}>{t('取消','Cancel')}</button>
-      <button className="primary" onClick={() => confirmExport({ brief:!scoped&&brief, event_ids: scoped ? path : undefined, formats, privacy: minimal ? 'minimal' : 'standard' })}>{t('选择目录','Choose folder')}</button>
+      <button className="primary" disabled={approval.blocked} onClick={() => confirmExport({ task:approval.task, brief:!scoped&&brief, event_ids: scoped ? path : undefined, formats, privacy: minimal ? 'minimal' : 'standard' })}>{t('选择目录','Choose folder')}</button>
     </div>
   </Modal>
 

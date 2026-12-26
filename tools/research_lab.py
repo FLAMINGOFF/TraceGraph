@@ -13,7 +13,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from tracegraph import lab, research, store  # noqa: E402
-from tracegraph.graph_models import NAMES  # noqa: E402
+from tracegraph.graph_models import CATALOG as NAMES  # noqa: E402
 from tools.evaluate_models import from_cases, require, suite, unique  # noqa: E402
 
 
@@ -60,7 +60,7 @@ def run(args):
         source, train, validation, tests = suite(args.root, args.plan)
         data = train, validation, [scene for _, cases in tests for scene in cases]
     return lab.export(dict(path=args.output, algorithm=args.algorithm, percentile=args.percentile,
-                           corruption=args.corruption, seed=args.seed), data=data, source=source)
+                           corruption=args.corruption, seed=args.seed, guarded=args.guarded), data=data, source=source)
 
 
 def verify(folder):
@@ -127,6 +127,7 @@ def main():
             cmd.add_argument("--seed", type=int, default=research.FIT_SEED)
         if name == "run":
             cmd.add_argument("--plan", type=Path)
+            cmd.add_argument("--guarded", action="store_true", help="local plan only, calibrate abstention bounds")
             cmd.add_argument("--algorithm", choices=tuple(NAMES), default="sage")
             cmd.add_argument("--percentile", type=int, default=95)
             cmd.add_argument("--corruption", type=int, default=30)

@@ -12,20 +12,27 @@ import {StateView,EntityView,Theories} from './Investigate'
 import {Center,Replay,Privacy,Cluster} from './Provenance'
 import {Journal,Consult} from './Journal'
 import {Lab,Review} from './Research'
+import {Approvals,useApproval} from './Approvals'
+import {ClipboardCheck,Activity,BrainCircuit,CloudCog,NotebookPen} from 'lucide-react'
+import {Quality,Causal,Cloud,Agent} from './Insight'
 
 export default function Studio(props:Tools) {
   const {t,refCase,trace}=props
   const groups=[
     {caption:t('调查','Investigate'), tools:[
       ['events', Layers3, t('跨源时间线','Timeline'),CrossSource],
+      ['quality',Activity,t('证据完整度','Coverage'),Quality],
       ['state', Clock3, t('历史状态','Time travel'),StateView],
       ['entities',Network,t('身份与资产','Entities'),EntityView],
       ['theories',GitFork,t('竞争假设','Hypotheses'),Theories],
+      ['causal',BrainCircuit,t('因果敏感性','Sensitivity'),Causal],
       ['scenario', GitCompareArrows, t('反事实沙箱','Sandbox'),Scenario],
+      ['cloud',CloudCog,t('云资源历史','Cloud history'),Cloud],
       ['cluster',Link2,t('跨案聚类','Case clusters'),Cluster],
     ]},
     {caption:t('分析与研究','Research'),tools:[
       ['consult',MessagesSquare,t('知识问答','Consult'),Consult],
+      ['agent',NotebookPen,t('调查与复核','Inquiry & review'),Agent],
       ['journal',BookOpen,t('工作流笔记','Notebook'),Journal],
       ['models', Radar, t('异常模型','Anomaly models'),Models],
       ['lab',FlaskConical,t('研究实验室','Experiments'),Lab],
@@ -35,6 +42,7 @@ export default function Studio(props:Tools) {
       ['center', FileCheck2,t('证据中心','Evidence center'),Center],
       ['audit',History,t('调查回放','Replay'),Replay],
       ['privacy',ShieldHalf,t('隐私检查','Privacy'),Privacy],
+      ['approvals',ClipboardCheck,t('任务与审批','Approvals'),Approvals],
       ['proof', Fingerprint, t('签名与核验','Sign & verify'),Proof],
     ]},
   ] as const
@@ -44,7 +52,21 @@ export default function Studio(props:Tools) {
   const [visited,remember]=useState<Tab[]>(['events'])
   const active=tabs.find(([id])=>id===tab)!
   return <div className="studio">
-    <div className="deskMenu" role="navigation" aria-label={t('工作台视图','Views')}>
+    <div className="deskMenu" role="navigation" aria-label={t('工作台视图','Views')}
+      onKeyDown={e=>{
+        const options=Array.from(e.currentTarget.querySelectorAll('button'))
+        const at=options.indexOf(e.target as HTMLButtonElement)
+        if(at<0)return
+        if(e.key==='ArrowRight'){
+          e.preventDefault()
+          document.querySelector<HTMLElement>('.deskPane:not([hidden])')?.focus()
+          return
+        }
+        const i=e.key==='Home'?0:e.key==='End'?options.length-1:e.key==='ArrowDown'?at+1:e.key==='ArrowUp'?at-1:null
+        if(i===null)return
+        e.preventDefault()
+        options[(i+options.length)%options.length].focus()
+      }}>
       {groups.map(g=><div key={g.caption}><h3>{g.caption}</h3>
         {g.tools.map(([id,Icon,label])=><button key={id} data-action={'studio-'+id}
           aria-pressed={tab===id} onClick={()=>{if(!visited.includes(id))remember([...visited,id]);choose(id)}}>
@@ -57,8 +79,8 @@ export default function Studio(props:Tools) {
         {t('查询','Run')} <code>{trace.run_id.slice(0,10)}</code>
         <div className="flex"/><span className="badge">{props.masked?t('已遮盖','Masked'):t('本地显示','Local view')}</span>
       </div>
-      {tabs.map(([id,,,Panel])=>visited.includes(id)&&<div className="deskPane" key={id} hidden={id!==tab}>
-        <h2>{active[2]}</h2>
+      {tabs.map(([id,,,Panel])=>visited.includes(id)&&(!['approvals','proof'].includes(id)||tab===id)&&<div className="deskPane" key={id} hidden={id!==tab} role="region" aria-label={active[2]} tabIndex={-1}>
+        <h2 aria-live="polite">{active[2]}</h2>
         <Panel {...props}/>
       </div>)}
     </div>
@@ -218,30 +240,49 @@ function Scenario(props:Tools) {
   </div>
 }
 
-type Model = {id:string;name:string;scored:number;abstained:number;threshold:number;flagged:number;ranked:{event_id:string;score:number;explanation?:string;delta?:number}[]}
-type Scores = {training:string;truncated:boolean;events:number;models:Model[]}
+type Model = {reasons?:{unknown:number;isolated:number;other:number};id:string;name:string;scored:number;abstained:number;threshold:number;flagged:number;ranked:{event_id:string;score:number;explanation?:string;delta?:number}[]}
+type Scores = {activity?:{scored:number;abstained:number;ranked:{event_id:string;peers:number;same:number;score:number}[]};training:string;truncated:boolean;events:number;models:Model[]}
 function Models(props:Tools){
   const {refCase,t,trace,inspect}=props,label=labeler(props)
   const [data,show]=useState<Scores>(), [error,fail]=useState(''), [at,choose]=useState(0), [pending,wait]=useState(false)
-  const run=async()=>{
+  const run=async(algorithm:'all'|'extended')=>{
     wait(true);fail('');choose(0)
-    try{show(await call('models',{...refCase,run_id:trace.run_id,algorithm:'all'}))}
+    try{show(await call('models',{...refCase,run_id:trace.run_id,algorithm}))}
     catch(err){fail(codeOf(err))}finally{wait(false)}
   }
   const model=data?.models[at]
   return <>
-    <p className="muted">{t('六种本地模型使用合成样本训练。高分表示与训练样本差异较大。分数不是攻击概率，不同模型的分数不能直接相加。',
-      'Six local models trained on synthetic examples. Higher scores indicate greater novelty. Scores are model-specific and do not estimate the probability of an attack.')}</p>
-    {!data?<button className="primary" data-action="score" disabled={pending} onClick={run}>
-      {pending?<Loader2 className="spin"/>:<Radar/>}{t('对比六种模型','Compare six models')}</button>:<>
+    <p className="muted">{t('本地模型使用合成样本训练。高分表示与训练样本差异较大。分数不是攻击概率，不同模型的分数不能直接相加。',
+      'Local models trained on synthetic examples. Higher scores indicate greater novelty. Scores are model-specific and do not estimate the probability of an attack.')}</p>
+    <div className="v4ModelBar inline">
+      <button className="outline" data-action="score" aria-pressed={data?.models.length===6} disabled={pending} onClick={()=>void run('all')}>
+        <Radar/>{t('基础模型 · 6','Baseline · 6')}</button>
+      <button className="outline" data-action="score-extended" aria-pressed={data?.models.length===7} disabled={pending} onClick={()=>void run('extended')}>
+        <BrainCircuit/>{t('扩展模型 · 7','Extended · 7')}</button>
+      {pending&&<Loader2 className="spin" role="status"/>}
+    </div>
+    {data&&<>
       <div className="bookends"><h3>{data.training} · {data.events} {t('条事件','events')}</h3>
         {data.truncated&&<span className="warning">{t('已截断','Truncated')}</span>}</div>
+      {data.activity&&<details className="v4Disclosure">
+        <summary data-action="peer-context">{t('同主体活动稀有度','Peer rarity')} · {data.activity.scored} / {data.events}</summary>
+        <p className="muted">{t('单独统计同范围、主机和主体在五分钟内的邻近活动。每项显示同类次数、对照数和稀有度，未与图模型评分合并。',
+          'Activity within five minutes for the same scope, host and actor. Counts of matching peers, total peers and rarity are separate from graph scores.')}</p>
+        {data.activity.ranked.map(r=><button className="lineItem" key={r.event_id} onClick={()=>inspect(r.event_id)}>
+          <span>{label(r.event_id)}</span><code>{r.same} / {r.peers}　{r.score.toFixed(2)}</code><ChevronRight/>
+        </button>)}
+        {!data.activity.scored&&<p className="muted">{t('同主体对照不足。','Insufficient comparable observations.')}</p>}
+      </details>}
       <div className="duo">
         <div>{data.models.map((m,i)=><button className="detection" key={m.id} data-action={'model-'+m.id} aria-pressed={i===at} onClick={()=>choose(i)}>
           <strong>{m.name}</strong><small>{m.flagged} / {m.scored} {t('高于阈值','above threshold')}</small>
         </button>)}</div>
         {model&&<div data-testid="scores">
           <Metrics values={[[t('已评分','Scored'),model.scored],[t('未评分','Abstained'),model.abstained],[t('阈值','Threshold'),model.threshold.toFixed(2)]]}/>
+          {model.reasons&&<p data-testid="abstentions" className="muted">
+            {t('未评分原因','Abstentions')} · {t('未知','Unknown')} {model.reasons.unknown}
+            {' · '}{t('孤立节点','Isolated')} {model.reasons.isolated}{' · '}{t('其他','Other')} {model.reasons.other}
+          </p>}
           <div className="ledger"><p className="muted">{t('Δ 展示替换此节点动作后的得分差，反映模型敏感度。','Δ shows the score difference after substituting this action. It measures model sensitivity.')}</p>{model.ranked.map(({event_id,score,explanation,delta},i)=><button key={i} className="lineItem" onClick={()=>inspect(event_id)}>
             <span>{label(event_id)}{explanation&&<small>{explanation}</small>}</span><meter min={0} max={100} value={score}/>
             <code className={score>model.threshold?'warning':'linked'}>{score.toFixed(2)}</code><ChevronRight/>
@@ -255,14 +296,15 @@ function Models(props:Tools){
 
 type Receipt = {fingerprint:string;verified?:boolean;trusted?:boolean;files?:number;folder?:string;receipt?:string}
 function Proof({t,current,trace,refCase}:Tools) {
+  const approval=useApproval(t,current,trace.run_id,refCase.snapshot_id,'sign')
   const [password,set]=useState(''), [repeat,again]=useState(''), [fingerprint,key]=useState('')
   const [result,receipt]=useState<Receipt>(), [pending,wait]=useState(false), [error,fail]=useState('')
   const run=async(sign:boolean)=>{
     wait(true);fail('');receipt(undefined)
     try{
-      const data=sign?await call('sign',{...refCase,run_id:trace.run_id,password,brief:true})
+      const data=sign?await call('sign',{...refCase,task:approval.task,run_id:trace.run_id,password,brief:true})
         :await call('verify',{fingerprint:fingerprint.trim().toLowerCase()||undefined})
-      if(!data.cancelled) receipt(data)
+      if(!data.cancelled){receipt(data);if(sign&&approval.task)void approval.refresh?.()}
     }catch(err){fail(codeOf(err))}
     finally{set('');again('');wait(false)}
   }
@@ -275,7 +317,8 @@ function Proof({t,current,trace,refCase}:Tools) {
         <label>{t('密钥密码（至少 12 个字符）','Key password (12+ characters)')}<input data-action="sign-key"
           type="password" autoComplete="new-password" maxLength={1024} value={password} onChange={e=>set(e.target.value)}/></label>
         <label>{t('确认密码','Repeat password')}<input data-action="sign-repeat" type="password" autoComplete="new-password" value={repeat} maxLength={1024} onChange={e=>again(e.target.value)}/></label>
-        <button className="primary" data-action="sign" disabled={pending||current.role==='viewer'||Array.from(password).length<12||password!==repeat}>
+        {approval.field}
+        <button className="primary" data-action="sign" disabled={approval.blocked||pending||current.role==='viewer'||Array.from(password).length<12||password!==repeat}>
           <Fingerprint/>{t('选择导出目录','Choose output folder')}</button>
       </form>
       <form onSubmit={e=>{e.preventDefault();void run(false)}}>

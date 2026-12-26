@@ -121,7 +121,7 @@ export function privateView(): View {
 
 export type Clock = { offset_us?: number; uncertainty_us?: number }
 export type ImportOptions = Clock & {plugin?:string;user?:string;password?:string}
-export type ExportOptions = { brief?:boolean; event_ids?: string[]; formats: string[]; privacy: 'standard' | 'minimal' }
+export type ExportOptions = { task?:string; brief?:boolean; event_ids?: string[]; formats: string[]; privacy: 'standard' | 'minimal' }
 export type Snapshot = { snapshot_id: string; created: number; count: number; source_count: number; current: boolean }
 export type Run = Partial<Params> & { snapshot_id: string; run_id: string; created: number; seed: string }
 export type Finding = { event_id: string; title: string; level: string; rule_id: string; techniques: string[] }

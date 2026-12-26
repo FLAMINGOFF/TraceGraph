@@ -2,15 +2,17 @@
 
 本地离线的事件溯源与依赖图调查工作台。用一条已知事件定位可能的上游输入，或追踪后续影响，再回到原始日志逐行核对。仅用于已获授权的离线数据。
 
-![TraceGraph 3.0 实测，查看合成演示案件的身份与资产关联](docs/figures/entities-v3.png)
+![TraceGraph 4.0 测试版，模拟缺边对查询的影响](docs/figures/sensitivity-v4.png)
 
-**3.0.0 桌面测试版** · [3.0 调查指南](docs/V3.md) · [使用手册](docs/WORKBENCH.md) · [构建与验证](docs/DESKTOP.md) · [验收记录](PROGRESS.md) · [设计文档](docs/DESIGN.md) · [变更范围](TASKS.md)
+**4.0.0 桌面测试版** · [4.0 调查指南](docs/V4DESK.md) · [使用手册](docs/WORKBENCH.md) · [构建与验证](docs/DESKTOP.md) · [验收记录](PROGRESS.md) · [设计文档](docs/DESIGN.md) · [变更范围](TASKS.md)
 
 面向受信任工作站上的个人与小组。支持中英文、深浅主题、二维图与三维主机图。测试安装包未使用发布者证书签名或 Apple 公证。首次使用建议先打开内置演示，使用真实数据前先阅读[加密与协作边界](docs/TEAM.md)。
 
+4.0 可查[证据缺口、因果敏感性、报告引用与云资源历史](docs/INSIGHT.md)。试用时打开内置演示，运行溯源后按 `Alt + W`，在「因果敏感性」里改变丢边率，比较同一份证据对不同假设的支持程度。
+
 3.0 增加[分页加密搜索](docs/V3.md)、[历史状态、身份图和竞争假设](docs/HISTORY.md)、证据中心、调查回放、知识问答、跨案聚类、工作流笔记和隐私检查。可按需单独配置[多客户端协作](docs/NETWORK.md)。[研究实验室](docs/RESEARCH.md)提供模型曲线、独立复核与误报分析。
 
-[3.0.0 安装包](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51876824966)提供 Apple Silicon、Windows x64 和 Linux x64 测试版，工作流保留 14 天。三端[独立试装](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51877834177)均通过。下载后解压 ZIP，核对[文件摘要](PROGRESS.md)。过期后可按构建说明重新生成。
+[运行与交接](docs/OPERATIONS.md)介绍快速解锁、双人审批、流式接入、冷备和大图索引。升级前请完整备份案件目录。桌面端可直接比较[13 种模型](docs/V4MODELS.md)。合成集得分不能表示真实事件检出率，真实数据上的可评分比例和压力测试结果见[实测记录](PROGRESS.md)。
 
 ## 调查工作流
 
@@ -19,7 +21,7 @@
 | 选择来源 | [基础格式](docs/STORAGE.md)包括 EVTX、Sysmon、Auditd、Zeek、Suricata、PCAP 和 OpTC。[扩展接入](docs/CLOUD.md)覆盖 AWS、Azure、GCP、AD、Kubernetes、Docker 和声明式 JSON 字段映射。 |
 | 持续更新 | [跟随文件](docs/STREAMING.md)支持本机后台轮询、暂停、续读及轮转识别。可以独立检索按时间分区的 Parquet 文件。 |
 | 复核关系 | 使用[路径与规则](docs/ANALYTICS.md)检查候选关系，跨主机时间线展示关联依据。[反事实分析](docs/TEAM.md#反事实分析)可以在副本上去掉观测或重设时钟，复算路径。 |
-| 提问与比较 | [调查助手](docs/AI.md)支持当前查询、快照范围检索和双语摘要。[六种模型](docs/MODELS.md)为复核排序，并列出无法评分的节点。 |
+| 提问与比较 | [调查助手](docs/AI.md)支持当前查询、快照范围检索和双语摘要。[基础模型](docs/MODELS.md)和[扩展模型](docs/V4MODELS.md)为复核排序，并列出无法评分的节点。 |
 | 小组交接 | [加密案件](docs/TEAM.md)可添加成员、分派笔记、撤权及离线验签。普通旧案继续按明文管理。签名导出需要单独管理签名密钥。 |
 | 检查实测结果 | [OpTC 双样本](docs/FIELD.md)、[查询基准](docs/BENCHMARK.md)、[压缩拓扑](docs/ADJACENCY.md)、[列式检索](docs/STREAMING.md#可复现测量)与[场景评估](docs/OPTC.md)各有不同输入及目标。 |
 

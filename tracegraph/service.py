@@ -12,7 +12,7 @@ import tempfile
 from . import cases, demo, graph, store, vault, locker
 from .adapters import canonical
 
-WORKBENCH = ("center", "consult", "journal", "clusters")
+WORKBENCH = ("center", "consult", "journal", "clusters", "insight")
 SCOPE = ("history", "identities", "hypotheses")
 WITH_RUN = ("rerun", "export", "analyze", "compare", "ask", "models", "counterfactual", "sign", *WORKBENCH)
 QUERY_KEYS = ("seed", "start", "end", "direction", "strict", "max_hops", "max_events", "max_edges")
@@ -148,6 +148,8 @@ def dispatch(root, method, params, cancelled=lambda: False):
                     owner, role = actor["user"], actor["role"]
                     if method in locker.TEAM:
                         return locker.team_call(temp, state, actor, method, params)
+            if role == "viewer" and method == "insight":
+                params = dict(params, masked=True, model=False)
             result = _run_action(roots[case], root, roots[other], owner, method, params, cancelled)
             if owner and method == "poll" and result["state"] in ("idle", "partial"):
                 actor["unchanged"] = True
@@ -188,6 +190,8 @@ def _run_action(root, identity_root, other_root, user, method, params, cancelled
         elif method in SCOPE:
             detail = digest({k: params[k] for k in ("host", "at", "compare_at", "start", "end", "exclude",
                             "exclude_sources", "custom", "bins", "limit") if k in params})
+        elif method == "insight":
+            detail = result["digest"]
         elif method == "knowledge":
             detail = result["id"]
         elif method == "journal":
@@ -304,6 +308,9 @@ def _dispatch(root, method, params, cancelled, identity_root, other_root, user):
                 raise ValueError("SNAPSHOT_CHANGED")
             if method in WORKBENCH:
                 from . import desk, consult
+                if method == "insight":
+                    from . import insight
+                    return insight.analyze(root, case, sid, db, result, query, params, cancelled)
                 if method == "center":
                     return desk.center(root, case, sid, info, db, result, cancelled)
                 if method == "consult":
@@ -316,7 +323,7 @@ def _dispatch(root, method, params, cancelled, identity_root, other_root, user):
                 return evaluate(db, result, query, params, cancelled)
             if method == "models":
                 from .research import score
-                return score(result, params, cancelled)
+                return score(result, params, cancelled, db=db)
             if method in ("sign", "export"):
                 from .report import export
                 brief = None

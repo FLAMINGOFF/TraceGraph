@@ -105,6 +105,12 @@ def main():
             ("consult",dict(**current, question="Which file was read?")), ("lab",dict(algorithm="sage"))])
         assert reply["verified"] and reply["documents"][0]["id"] == doc["id"]
         assert bench["graphs"] == 80 and 0 <= bench["pooled"]["f1"] <= 1
+        insight, extended = communicate(binary,home,[
+            ("insight",dict(**current,section="all",masked=True,language="en",samples=64)),
+            ("models",dict(**current,algorithm="extended"))])
+        assert len(insight["digest"])==64 and all(k in insight for k in ("coverage","causal","agent","cloud"))
+        assert len(extended["models"])==7
+    print("PASS missing data, causal simulation, cited agent, resource history and extended graph models")
     print("PASS historical states, identities, hypotheses, evidence, local retrieval, notebook and lab")
     print("PASS protected team, signed package, counterfactual, models and timeline")
     print("PASS packaged IPC, Parquet/DuckDB, EVTX, evidence, YAML, GNN, offline Q&A, archive and reports")

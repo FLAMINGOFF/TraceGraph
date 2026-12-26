@@ -14,6 +14,10 @@ SCALE = sqrt(H)
 NAMES = {"sage": "GraphSAGE", "gat": "GAT", "temporal": "Temporal GNN",
          "autoencoder": "Graph Autoencoder", "forest": "Isolation Forest",
          "transformer": "Graph Transformer"}
+# 'all' is the stable six-model v2/v3 comparison. The v4 family is opt-in.
+EXTENDED = {"sage4": "GraphSAGE v4", "rgcn": "R-GCN", "hgt": "HGT", "tgn": "TGN",
+            "contrastive": "Contrastive", "graphmae": "GraphMAE", "ensemble": "Ensemble"}
+CATALOG = {**NAMES, **EXTENDED}
 
 
 def dot(x, y):
@@ -56,6 +60,7 @@ class Graph:
         if len(known) != len(events):
             raise ValueError("INVALID_TRAINING_DATA")
         data = sorted(((r["t"], r["id"], OPS.index(r["op"])) for r in events if r["op"] in OPS))
+        self.total = len(events)
         self.ids = [item[1] for item in data]
         self.ops = [item[2] for item in data]
         self.times = [item[0] for item in data]
@@ -63,6 +68,8 @@ class Graph:
         self.children = [[] for _ in data]
         idx = {key: i for i, key in enumerate(self.ids)}
         edges = set()
+        self.relations = {}
+        sources = {e["id"]: e.get("kind") for e in events}
         for link in links:
             if (not isinstance(link, (tuple, list)) or len(link) not in (2, 3)
                     or not all(isinstance(k, str) and k in known for k in link[:2])):
@@ -71,7 +78,12 @@ class Graph:
             if known[a] >= known[b]:
                 raise ValueError("NON_TEMPORAL_LINK")
             if a in idx and b in idx:
-                edges.add((idx[a], idx[b]))
+                pair = (idx[a], idx[b])
+                edges.add(pair)
+                if len(link) == 3 and isinstance(link[2], str) and len(link[2]) <= 48:
+                    # Parallel observations of different types collapse deterministically.
+                    previous = self.relations.get(pair, link[2])
+                    self.relations[pair] = link[2] if previous == link[2] else "mixed"
         self.edges = sorted(edges)
         for i, j in self.edges:
             self.parents[j].append(i)
@@ -79,6 +91,9 @@ class Graph:
         self.active = [i for i in range(len(data)) if self.parents[i] or self.children[i]]
         self.sizes = [[1., min(4, len(p)) / 4, min(4, len(c)) / 4]
                       for p, c in zip(self.parents, self.children)]
+        # Source type and structural role are independent of an operation being predicted.
+        self.roles = [(sources[k] if isinstance(sources[k], str) and len(sources[k]) <= 48 else "",
+                       bool(self.parents[i]), bool(self.children[i])) for i, k in enumerate(self.ids)]
         self._contexts = {}
 
     def lag(self, i, j):
@@ -393,10 +408,15 @@ class Forest:
 
 
 def fit(name, graphs, seed, *, corruption=.30, relative=True):
-    if name not in NAMES or not graphs or not any(g.active for g in graphs):
+    if not isinstance(name, str) or name not in CATALOG or not graphs or not any(g.active for g in graphs):
         raise ValueError("INVALID_MODEL_DATA")
     rng = Random(seed)
-    if name == "sage":
+    if name in EXTENDED:
+        from .model_v4 import create
+        if type(corruption) not in (int, float) or not 0 <= corruption < 1:
+            raise ValueError("INVALID_MODEL_DATA")
+        model = create(name, rng, corruption)
+    elif name == "sage":
         if type(corruption) not in (int, float) or not 0 <= corruption < 1 or type(relative) is not bool:
             raise ValueError("INVALID_MODEL_DATA")
         model = Masked(name, rng, corruption=corruption, relative=relative)

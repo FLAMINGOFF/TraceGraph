@@ -18,6 +18,8 @@ import './styles.css'
 import './workspace.css'
 import './v2.css'
 import './v3.css'
+import './v4.css'
+import AccessibilityMenu from './Accessibility'
 
 const demoName = 'Demo-01'
 const getPref = (key: string) => {
@@ -279,6 +281,7 @@ function App() {
       </button>}
       <button className="language" title={english ? '切换为中文' : 'English'} data-action="language"
         onClick={() => language(!english)}><Globe2/>{english ? '中文' : 'EN'}</button>
+      <AccessibilityMenu t={t} pause={()=>play(false)}/>
       <button className="icon" data-action="theme" title={light ? t('深色模式','Dark mode') : t('浅色模式','Light mode')}
         onClick={() => theme(!light)}>{light ? <Moon/> : <Sun/>}</button>
       <span className="divider" />
@@ -287,7 +290,7 @@ function App() {
         <Download/>{t('导出报告','Export report')}
       </button>
     </header>
-    <nav>
+    <nav aria-label={t('调查操作','Investigation controls')}>
       <div className="origin"><Crosshair size={16}/><span>{t('查询起点','Seed')}</span>
         <button title={seed && view(seed).id} className="mono" disabled={!seed} onClick={() => seed && select(seed)}>{seed ? abbreviated(view(seed).origin_id) : '—'}</button>
       </div>
@@ -299,7 +302,7 @@ function App() {
           onClick={() => submit({ ...query, direction: 'forward' })}>{t('正向追踪','Forward')}<ArrowRight/></button>
       </div>
       <div className="flex"/>
-      <button data-action="studio" className="outline studioButton" disabled={!trace} onClick={()=>open('studio')}>
+      <button data-action="studio" className="outline studioButton" aria-haspopup="dialog" aria-keyshortcuts="Alt+W" disabled={!trace} onClick={()=>open('studio')}>
         <FlaskConical/>{t('调查工作台','Workbench')}</button>
       <button data-action="strict"  className="strict" role="switch" aria-checked={query.strict} disabled={!seed}
         title={t('开启后排除可能依赖，只保留观察和规则推导', 'Exclude candidate relationships')}
@@ -350,13 +353,13 @@ function App() {
       <span className="footHint"><ShieldCheck/>{t('关联不代表内容来源已证实','A link does not prove content origin')}</span>
     </footer>
     {dialog==='studio' && refCase && trace && seed && current && <Modal title={t('调查工作台','Investigation workbench')} close={()=>open()}>
-      <Studio key={JSON.stringify([trace.run_id,masked])} {...{refCase,current,cases,trace,seed,query,view,masked,t}} active={selection||seed} inspect={id=>{
+      <Studio openRun={saved=>reopen(refCase.case_id,saved.snapshot_id,saved)} key={JSON.stringify([trace.run_id,masked])} {...{refCase,current,cases,trace,seed,query,view,masked,t}} active={selection||seed} inspect={id=>{
         const event=trace.events.find(row=>row.id===id)
         if(event){select(event);open()}
         else reopen(refCase.case_id,refCase.snapshot_id,undefined,id)
       }}/>
     </Modal>}
-    {dialog && dialog!=='studio' && <Dialogs eventId={selection?.id} name={dialog} cases={cases} current={refCase} path={path} clock={clock} t={t} query={query} truncated={!!trace?.continuation}
+    {dialog && dialog!=='studio' && <Dialogs runId={trace?.run_id} eventId={selection?.id} name={dialog} cases={cases} current={refCase} path={path} clock={clock} t={t} query={query} truncated={!!trace?.continuation}
       close={() => open(undefined)} apply={params => submit(params)} reopen={reopen} managed={managed} demo={showDemo} add={add} confirmExport={exportBundle}/>}
     {busy && <div className="veil">
       <div className="busy" role="status"><Loader2 className="spin"/>{status[busy]}…

@@ -20,10 +20,11 @@ _TIMEOUT = 15 * 60
 _SESSIONS = {}
 _GUARD = threading.Lock()
 ROLES = {"admin", "analyst", "viewer"}
-TEAM = {"unlock", "lock", "grant", "revoke", "members", "note", "notes"}
-ADMIN = {"grant", "revoke", "members"}
-WRITES = {"import", "poll", "seal", "sign", "transfer", "export", "note", "knowledge", "annotate", "journal_save"}
-READ_ONLY = {"search", "snapshots", "audit", "manifest", "reconcile", "notes", "members", "review", "journal_list"}
+APPROVALS={"tasks","request","decision","gate"}
+TEAM = APPROVALS | {"unlock", "lock", "grant", "revoke", "members", "note", "notes"}
+ADMIN = {"gate", "grant", "revoke", "members"}
+WRITES = {"request","decision","import", "poll", "seal", "sign", "transfer", "export", "note", "knowledge", "annotate", "journal_save"}
+READ_ONLY = {"tasks","search", "snapshots", "audit", "manifest", "reconcile", "notes", "members", "review", "journal_list"}
 ARCHIVE = re.compile(r"TraceGraph-[0-9a-f]{16}\.tgcase")
 
 
@@ -156,7 +157,6 @@ def _scratch():
 
 
 def _write(db, folder, state, temp, master, cancelled):
-    from nacl.secret import SecretBox
     case = state["case"]
     sid = store.current(temp, case)
     result = vault.seal(temp, case, sid, {"path": folder}, cancelled, master=master)
@@ -167,6 +167,12 @@ def _write(db, folder, state, temp, master, cancelled):
                  count=store.manifest(temp, case, sid)["counts"]["events"])
     if changed:
         pages.rebuild(db, temp, state, master, cancelled)
+    state.pop("access", None)
+    _commit_policy(db, folder, state, master)
+
+
+def _commit_policy(db, folder, state, master):
+    from nacl.secret import SecretBox
     state.pop("tag", None)
     state["tag"] = bytes(SecretBox(blake2b(b"TraceGraph policy v1", key=master, digest_size=32).digest()).encrypt(sha256(canonical(state).encode()).digest())).hex()
     if os.name == "posix":
@@ -178,11 +184,42 @@ def _write(db, folder, state, temp, master, cancelled):
     db.execute("INSERT OR REPLACE INTO policy VALUES (1,?)", (canonical(state),))
 
 
+def _access_rows(state, master):
+    """Authenticated policy holds a bounded encrypted journal until the next archive write."""
+    from nacl.secret import SecretBox
+    if "access" not in state:
+        return []
+    body = SecretBox(master).decrypt(bytes.fromhex(state["access"]))
+    stamp, case, sid, rows = json.loads(body)
+    if (stamp, case, sid) != ("access/1", state["case"], state["snapshot"]):
+        raise ValueError("PROTECTED_CASE_CHANGED")
+    return rows
+
+
+def _access(db, folder, state, actor, method, cancelled):
+    from nacl.secret import SecretBox
+    path = folder / state["file"]
+    if path.is_symlink() or not path.is_file() or store._file_hash(path) != state["digest"]:
+        raise ValueError("PROTECTED_CASE_CHANGED")
+    store._check_cancel(cancelled)
+    rows = _access_rows(state, actor["master"])
+    if len(rows) >= 2048:
+        return False
+    now = time.time_ns() // 10**6
+    rows.append([now, method, actor["user"]])
+    journal = canonical(["access/1", state["case"], state["snapshot"], rows]).encode()
+    state.update(access=bytes(SecretBox(actor["master"]).encrypt(journal)).hex(), updated=now)
+    _commit_policy(db, folder, state, actor["master"])
+    return True
+
+
 def _open(temp, folder, state, master, cancelled):
     path = folder / state["file"]
     if path.is_symlink() or not path.is_file() or store._file_hash(path) != state["digest"]:
         raise ValueError("PROTECTED_CASE_CHANGED")
     vault.restore(temp, state["case"], {"path": path}, cancelled, master=master)
+    for at, action, user in _access_rows(state, master):
+        cases.record(temp, state["case"], action, state["snapshot"], user=user, recorded_at=at)
 
 
 def _cleanup(folder, old):
@@ -330,20 +367,33 @@ def opened(root, case, params, method, cancelled):
             yield None, state, actor
             _session(root, case, (actor["user"], actor["key"]))
             return
-        with _scratch() as d:
-            temp = Path(d)
-            _open(temp, folder, state, actor["master"], cancelled)
-            yield temp, state, actor
-            if method not in READ_ONLY and not actor.get("unchanged"):
-                previous = state["file"]
-                _write(db, folder, state, temp, actor["master"], cancelled)
+        if (method in {"unlock", "lock"} and state.get("search") == pages.VERSION
+                and _access(db, folder, state, actor, method, cancelled)):
+            actor["journaled"] = True
+            yield None, state, actor
+        else:
+            with _scratch() as d:
+                temp = Path(d)
+                _open(temp, folder, state, actor["master"], cancelled)
+                if state.get("gate") and method in ("sign","export"):
+                    from .approvals import handle
+                    handle(temp,state,actor,method,params)
+                yield temp, state, actor
+                if method not in READ_ONLY and not actor.get("unchanged"):
+                    previous = state["file"]
+                    _write(db, folder, state, temp, actor["master"], cancelled)
     _cleanup(folder, previous)
     if method not in ("lock", "poll"):
         _session(root, case, (actor["user"], actor["key"]))
 
 
 def team_call(temp, state, actor, method, params):
-    if method in ADMIN:
+    if actor.get("journaled"):
+        return {"ok": True}
+    if method in APPROVALS:
+        from .approvals import handle
+        result=handle(temp,state,actor,method,params)
+    elif method in ADMIN:
         result = _manage(state, actor, method, params)
     elif method in ("note", "notes"):
         result = _notes(temp, state, actor, method, params)
@@ -351,6 +401,8 @@ def team_call(temp, state, actor, method, params):
         result = {"ok": True}
     if method not in READ_ONLY:
         value = params.get("user", "") if method in ADMIN else ""
+        if method in APPROVALS:
+            value=sha256(canonical(result).encode()).hexdigest()
         if method == "note":
             value = sha256(canonical(result).encode() + (temp / state["case"] / "notes.json").read_bytes()).hexdigest()
         cases.record(temp, state["case"], method, store.current(temp, state["case"]),

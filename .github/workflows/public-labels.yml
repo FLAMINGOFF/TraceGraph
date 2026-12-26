@@ -6,6 +6,9 @@ on:
     paths:
       - '.github/workflows/public-labels.yml'
       - 'tools/public_labels.py'
+      - 'tracegraph/model_v4.py'
+      - 'tracegraph/graph_models.py'
+      - 'tracegraph/research.py'
 
 permissions:
   contents: read

@@ -76,7 +76,7 @@ def write_index(path, count, batches, *, backward=False):
 
 class Index:
     """One reader per thread. Reads only two offsets and the requested row."""
-    def __init__(self, path):
+    def __init__(self, path, *, mapped=False):
         self.file = Path(path).open("rb")
         try:
             header = self.file.read(_HEADER.size)
@@ -88,6 +88,12 @@ class Index:
                     or self.file.seek(0, 2) != self.offset + self.size):
                 raise ValueError("INVALID_INDEX")
             self.backward = bool(direction)
+            if mapped:
+                # Read-only mapping. Pages are loaded by the operating system on demand.
+                import mmap
+                stream = self.file
+                self.file = mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ)
+                stream.close()
         except Exception:
             self.file.close()
             raise

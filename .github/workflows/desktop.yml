@@ -6,6 +6,9 @@ on:
     paths:
       - '.github/workflows/desktop.yml'
       - 'desktop/**'
+      - 'native/**'
+      - 'tools/verify_operations.py'
+      - 'tools/release_guard.py'
       - 'tracegraph/**'
       - 'requirements*.txt'
       - 'tools/*engine*.py'
@@ -87,6 +90,23 @@ jobs:
         run: |
           python tools/verify_network.py
           python tools/verify_collaboration.py
+      - name: Validate offline deployments and preview the typed topology
+        if: runner.os == 'Linux'
+        run: |
+          python -m pip install --target "$RUNNER_TEMP/ops" -r requirements-ops.txt
+          export PYTHONPATH="$RUNNER_TEMP/ops"
+          python -m unittest discover -s tests -p test_v4_ops.py -v
+          rustc --edition 2021 -O native/topology.rs -o "$RUNNER_TEMP/tg-topology"
+          rustc --edition 2021 --test native/topology.rs -o "$RUNNER_TEMP/tg-tests"
+          "$RUNNER_TEMP/tg-tests"
+          python tools/verify_operations.py --native "$RUNNER_TEMP/tg-topology"
+          python tools/release_guard.py sbom > "$RUNNER_TEMP/tracegraph.cdx.json"
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: TraceGraph-SBOM
+          path: ${{ runner.temp }}/tracegraph.cdx.json
+          retention-days: 14
       - run: python tools/build_engine.py
       - run: python tools/smoke_engine.py
       - run: npm ci --no-audit --no-fund

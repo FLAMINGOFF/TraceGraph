@@ -5,7 +5,9 @@ import {abbreviated,opInfo,utc} from './model'
 
 type Value = number|null
 type Params = {algorithm:string;seed:number;percentile:number;corruption?:number}
+type CI = [number,number]|null
 type Evaluation = {
+  confidence:{f1:CI;recall:CI;precision:CI;coverage:CI;repetitions:number}
   id:string; name:string; seed:number; percentile:number; version:string; dataset:string; threshold:number
   corruption:number; split:{train:number;calibration:number;holdout:number}
   graphs:number; nodes:number; pooled:{unscored_positive:number;unscored_negative:number;tp:number;fp:number;tn:number;fn:number;precision:Value;recall:Value;f1:Value;false_positive_rate:Value;coverage:Value}
@@ -14,8 +16,17 @@ type Evaluation = {
 }
 type Entry={data:Evaluation,params:Params}
 const fmt=(v:Value,n=4)=>v==null||!Number.isFinite(v)?'—':v.toFixed(n)
+const noiseAware=(id:string)=>['sage','sage4','ensemble'].includes(id)
+const interval=(x:CI)=>x?x.map(v=>fmt(v,3)).join(' – '):'—'
+const summary=({data:d}:Entry)=>({
+  id:d.id,graphs:d.graphs,nodes:d.nodes,seed:d.seed,percentile:d.percentile,corruption:d.corruption,threshold:d.threshold,
+  pooled:d.pooled,roc:d.roc,pr:d.pr,roc_auc:d.roc_auc,average_precision:d.average_precision,confidence:d.confidence,
+  scheduled:d.ablation.find(r=>r.name==='drop-20pct-edges')?.f1,random:d.ablation.find(r=>r.name==='random-20pct-edges')?.f1,
+})
 const methods = [
-  ['sage','GraphSAGE'],['gat','GAT'],['temporal','Temporal GNN'],['autoencoder','Graph Autoencoder'],
+  ['sage4','GraphSAGE v4'],['rgcn','R-GCN'],['hgt','HGT'],['tgn','TGN'],
+  ['contrastive','Contrastive'],['graphmae','GraphMAE'],['ensemble','Ensemble'],
+  ['sage','GraphSAGE v3'],['gat','GAT'],['temporal','Temporal GNN'],['autoencoder','Graph Autoencoder'],
   ['forest','Isolation Forest'],['transformer','Graph Transformer'],
 ]
 function Plot({data,name,x,y,score,baseline=false}:{
@@ -24,9 +35,20 @@ function Plot({data,name,x,y,score,baseline=false}:{
   const points=data.filter(([x,y])=>Number.isFinite(x)&&Number.isFinite(y))
   const [index,set]=useState<number>()
   const hit=index==null?undefined:points[index]
+  const alt=hit?name+' · '+x+' '+fmt(hit[0],3)+' · '+y+' '+fmt(hit[1],3):name+' · '+score
   return <div className="plot">
     <div className="inline"><strong>{name}</strong><div className="flex"/><code>{score}</code></div>
-    <svg viewBox="0 0 300 192" role="img" aria-label={name+' · '+score} onMouseLeave={()=>set(undefined)}
+    <svg viewBox="0 0 300 192" role="img" tabIndex={0} aria-label={alt}
+      onBlur={()=>set(undefined)} onFocus={()=>set(old=>old??0)}
+      onMouseLeave={e=>{if(document.activeElement!==e.currentTarget)set(undefined)}}
+      onKeyDown={e=>{
+        if(!points.length)return
+        const i=index??0
+        const next=e.key==='Home'?0:e.key==='End'?points.length-1:e.key==='ArrowLeft'?i-1:e.key==='ArrowRight'?i+1:null
+        if(next===null)return
+        e.preventDefault()
+        set(Math.max(0,Math.min(next,points.length-1)))
+      }}
       onMouseMove={e=>{
         const b=e.currentTarget.getBoundingClientRect()
         const x=((e.clientX-b.left)*300/b.width-40)/246
@@ -48,21 +70,23 @@ function Plot({data,name,x,y,score,baseline=false}:{
         <text transform="translate(-30 72) rotate(-90)" textAnchor="middle">{y}{hit?' '+fmt(hit[1],3):''}</text>
       </g>
     </svg>
+    <div role="status" className="visuallyHidden">{hit?alt:''}</div>
   </div>
 }
 export function Lab({t}:Tools){
   const req=useRequest<Evaluation>(),file=useRequest<{folder:string,digest:string}>()
-  const [algorithm,choose]=useState('sage'),[seed,set]=useState('9216'),[pct,percentile]=useState('95')
+  const report=useRequest<{ok:boolean}>()
+  const [algorithm,choose]=useState('sage4'),[seed,set]=useState('9216'),[pct,percentile]=useState('95')
   const [noise,vary]=useState('30')
   const [entries,save]=useState<Entry[]>([]), [at,select]=useState(0)
   const [showRecords,records]=useState(false)
   const current=entries[at]
   const d=current?.data,m=d?.pooled
-  const busy=req.pending||file.pending
+  const busy=req.pending||file.pending||report.pending
   const run=async()=>{
     const params:Params={algorithm,seed:Number(seed),percentile:Number(pct)}
-    if(algorithm==='sage')params.corruption=Number(noise)
-    file.clear()
+    if(noiseAware(algorithm))params.corruption=Number(noise)
+    file.clear();report.clear()
     const data=await req.run("lab",params)
     if(data){
       save(old=>[{data,params},...old].slice(0,16));select(0)
@@ -77,7 +101,7 @@ export function Lab({t}:Tools){
         {methods.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
       <label>{t('训练种子','Training seed')}<input type="number" step={1} min={0} max={2147483647} required value={seed} onChange={e=>set(e.target.value)}/></label>
       <label>{t('校准分位','Percentile')}<input type="number" min={80} max={99} required value={pct} onChange={e=>percentile(e.target.value)}/></label>
-      {algorithm==='sage'&&<label>{t('训练扰动 %','Noise %')}<input type="number" min={0} max={75} required value={noise} onChange={e=>vary(e.target.value)}/></label>}
+      {noiseAware(algorithm)&&<label>{t('训练扰动 %','Noise %')}<input type="number" min={0} max={75} required value={noise} onChange={e=>vary(e.target.value)}/></label>}
       <button className="primary" disabled={busy} data-action="lab-run"><Play/>{t('运行','Run')}</button>
       <button className="outline" type="button" disabled={!current||busy} title={t('用已选运行参数重新计算，导出结果','Recompute and export the selected run')}
         data-action="lab-export" onClick={()=>{file.clear();void file.run('lab_export',current.params)}}><Download/>{t('导出','Export')}</button>
@@ -88,6 +112,15 @@ export function Lab({t}:Tools){
       <Scale/><strong>{t('选择模型，运行可复现实验','Select a model to benchmark')}</strong>
       <p>{t('完成后可查看 ROC 和 PR 曲线、混淆矩阵、消融实验与漂移，并导出结果。','Inspect ROC and PR curves, confusion matrix, ablations and drift, then export the results.')}</p>
     </div>}
+    {entries.length>0&&<div className="v4Paper">
+      <p className="muted">{t('报告汇总本次工作台内所有合成实验。内容仅含参数、指标与曲线，HTML 文件未签名。','Include all synthetic runs from this workbench in an unsigned HTML report with parameters, metrics and curves.')}</p>
+      <button className="outline" data-action="paper" disabled={busy} onClick={()=>{
+        report.clear()
+        void report.run('save_study',{language:t('zh','en'),runs:entries.map(summary)})
+      }}><Download/>{t('交互研究报告','Interactive report')} · {entries.length}</button>
+    </div>}
+    <Status {...report}/>
+    {report.data?.ok&&<p role="status" className="linked" data-testid="paper-file">{t('已保存。用本机浏览器打开，选择模型查看曲线或切换混淆矩阵。','Saved. Open locally and select a model to examine curves or toggle confusion matrices.')}</p>}
     {d&&m&&<div data-testid="lab-results">
       <div className="scopeTools">
         <button type="button" className="outline" aria-pressed={!showRecords} onClick={()=>records(false)}>{d.name} · {d.percentile}th</button>
@@ -98,12 +131,18 @@ export function Lab({t}:Tools){
         <p className="muted">{t('工作台关闭前保留最近 16 次运行。选择一行查看详情。','Select a row for details. Up to 16 runs are kept until close.')}</p>
         <div className="lineItem"><span>{t('模型','Model')}</span><span>{t('种子','Seed')}</span><span>{t('分位','Rank')}</span><span>F1</span><span>AUC</span><span>P95 ms</span></div>
         {entries.map(({data:r},i)=><button className="lineItem" aria-pressed={i===at} key={i} onClick={()=>{select(i);records(false);file.clear()}}>
-          <span>{r.name}{r.id==='sage'?' · '+r.corruption+'%':''}</span><code>{r.seed}</code><code>{r.percentile}</code><code>{fmt(r.pooled.f1)}</code>
+          <span>{r.name}{noiseAware(r.id)?' · '+r.corruption+'%':''}</span><code>{r.seed}</code><code>{r.percentile}</code><code>{fmt(r.pooled.f1)}</code>
           <code>{fmt(r.roc_auc)}</code><code>{fmt(r.p95_ms,2)}</code>
         </button>)}
       </div>:<>
         <Metrics values={[[t('精确率','Precision'),fmt(m.precision)],[t('召回率','Recall'),fmt(m.recall)],['F1',fmt(m.f1)],
           [t('误报率','FPR'),fmt(m.false_positive_rate)],[t('覆盖率','Coverage'),fmt(m.coverage)]]}/>
+        {d.confidence&&<div className="v4CI" data-testid="confidence">
+          <b>{t('95% 区间，按图重采样','95% graph bootstrap')} × {d.confidence.repetitions}</b>
+          <span>F1　{interval(d.confidence.f1)}</span>
+          <span>{t('精确率','Precision')}　{interval(d.confidence.precision)}</span>
+          <span>{t('召回率','Recall')}　{interval(d.confidence.recall)}</span>
+        </div>}
         <div className="twinPlots">
           <Plot data={d.roc} name="ROC" x="FPR" y="TPR" score={'AUC '+fmt(d.roc_auc)} baseline/>
           <Plot data={d.pr} name="PR" x="Recall" y="Precision" score={'AP '+fmt(d.average_precision)}/>
@@ -122,7 +161,7 @@ export function Lab({t}:Tools){
         <Metrics values={[[t('漂移 · JS','Drift · JS'),fmt(d.drift.js)], [t('阈值','Threshold'),fmt(d.threshold,2)],
           [t('训练 ms','Fit ms'),fmt(d.fit_ms,1)],['P95 ms',fmt(d.p95_ms,2)]]}/>
         <p className="muted">{t('训练 / 校准 / 留出图','Train / calibration / test graphs')} · {d.split.train} / {d.split.calibration} / {d.split.holdout}
-          {d.id==='sage'&&<> · {t('训练扰动','Training noise')} {d.corruption}%</>}</p>
+          {noiseAware(d.id)&&<> · {t('训练扰动','Training noise')} {d.corruption}%</>}</p>
         <p className="muted">{d.dataset} · {t('种子','Seed')} {d.seed} · {t('未定义的值显示为 —','Undefined values appear as —')}</p>
       </>}
     </div>}

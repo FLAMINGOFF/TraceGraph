@@ -75,6 +75,8 @@ export function Access({selected,t,managed,reopen,eventId,snapshot_id}:{selected
       <div className="flex"/><button className="outline" disabled={pending} onClick={()=>managed('lock',{case_id})}><Lock/>{t('锁定','Lock')}</button>
     </div>
     {error&&<p className="warning" role="alert">{error}</p>}
+    <p className="muted">{t('在「工作台 → 任务与审批」分派复核任务、管理导出与签署审批。',
+      'Visit Workbench → Approvals to assign reviews and manage approval of exports and signatures.')}</p>
     {admin&&<details className="clock"><summary>{t('成员与权限','Members and roles')} · {members.length}</summary>
       <div className="listBox">{members.map(m=><div key={m.user} className="lineItem">
         <span>{m.user} · {m.role}</span>

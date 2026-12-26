@@ -13,7 +13,7 @@ from pathlib import Path
 from . import service
 from .adapters import KINDS
 
-METHODS = ('cases', 'demo', 'import', 'trace', 'search', 'evidence', 'export', 'rerun',
+METHODS = ('tasks','gate','request','decision','cases', 'demo', 'import', 'trace', 'search', 'evidence', 'export', 'rerun',
            'continue', 'manifest', 'reconcile', 'snapshots', 'diff', 'audit', 'transfer',
            'attest', 'seal', 'restore', 'remove', 'scan', 'analyze', 'compare', 'ask',
            'protect', 'lock', 'unlock', 'members', 'grant', 'revoke', 'note', 'notes',
@@ -27,7 +27,7 @@ def error_code(exc):
     return 'REQUEST_FAILED'
 
 
-def serve(root, source, sink):
+def serve(root, source, sink, metrics=None):
     """Newline-delimited messages. Request IDs correlate out-of-order replies."""
     from .jobs import Monitors
     active = {}
@@ -51,7 +51,9 @@ def serve(root, source, sink):
             else:
                 if method in ('lock','protect','remove','unlock'):
                     jobs.close(params.get('case_id'))
-                result = service.dispatch(root, method, params, stop.is_set)
+                from contextlib import nullcontext
+                with metrics.span(method) if metrics is not None else nullcontext():
+                    result = service.dispatch(root, method, params, stop.is_set)
             send(i, result=result)
         except Exception as error:
             send(i, error='CANCELLED' if stop.is_set() else error_code(error))
@@ -106,6 +108,8 @@ def cli(argv):
         cmd = subs.add_parser(name, allow_abbrev=False)
         cmd.add_argument('--root', type=Path, default=Path(os.environ.get(
             'TRACEGRAPH_HOME', Path.home() / '.tracegraph' / 'cases')))
+        if name=='ipc':
+            cmd.add_argument('--metrics-dir',type=Path)
         if name in ('cases', 'demo', 'ipc'):
             continue
         if name in ("lab","lab_export"):
@@ -145,9 +149,33 @@ def cli(argv):
             cmd.add_argument('--offset-us', type=int, default=0)
             cmd.add_argument('--uncertainty-us', type=int, default=0)
         if name == 'models':
-            cmd.add_argument('--algorithm', choices=['all','sage','gat','temporal','autoencoder','forest','transformer'],default='all')
+            cmd.add_argument('--algorithm', choices=['all','sage','gat','temporal','autoencoder','forest','transformer','sage4','rgcn','hgt','tgn',
+                                'contrastive','graphmae','ensemble','extended'],default='all')
         if name in service.WORKBENCH:
             cmd.add_argument("--run", dest="run_id", required=True)
+        if name=="gate":
+            cmd.add_argument("--required",action=argparse.BooleanOptionalAction,required=True)
+        if name=="request":
+            cmd.add_argument("--purpose",required=True,choices=["review","sign","export"])
+            cmd.add_argument("--run",dest="run_id",required=True)
+            cmd.add_argument("--assignee",required=True)
+        if name=="decision":
+            cmd.add_argument("--decision",choices=["approve","deny"],required=True)
+            cmd.add_argument("--task",required=True)
+        if name in ("export","sign"):
+            cmd.add_argument("--task")
+        if name == "insight":
+            cmd.add_argument("--section", choices=["all","causal","coverage","agent","cloud"], default="all")
+            cmd.add_argument("--samples",type=int)
+            cmd.add_argument("--gap-us",type=int)
+            cmd.add_argument("--question")
+            cmd.add_argument("--draft")
+            cmd.add_argument("--language",choices=["en","zh"],default="zh")
+            cmd.add_argument("--unmask",dest="masked",action="store_false")
+            cmd.add_argument("--model",action="store_true")
+            cmd.add_argument("--exclude",action="append")
+            for key,kind in (("at",int),("compare-at",int),("loss",float),("prior",float)):
+                cmd.add_argument("--"+key,type=kind)
         if name in service.SCOPE:
             cmd.add_argument("--host")
             cmd.add_argument("--limit", type=int)
@@ -256,6 +284,20 @@ def cli(argv):
         method = args.pop('method')
         root = args.pop('root')
         if method == 'ipc':
+            if os.getenv("TRACEGRAPH_UPDATE_FEED"):
+                from .updates import auto_stage
+                def check_release():
+                    try:
+                        auto_stage()
+                    except Exception:
+                        # Optional update failures must never interrupt a case session.
+                        print("UPDATE_NOT_STAGED",file=sys.stderr)
+                threading.Thread(target=check_release,daemon=True).start()
+            if args.get("metrics_dir"):
+                from .telemetry import Measurements
+                from contextlib import closing
+                with closing(Measurements(args["metrics_dir"])) as measurements:
+                    return serve(root, sys.stdin.buffer, sys.stdout.buffer, measurements)
             return serve(root, sys.stdin.buffer, sys.stdout.buffer)
         if method == 'import':
             args['sources'] = [(kind, Path(path)) for kind, path in args.pop('source')]

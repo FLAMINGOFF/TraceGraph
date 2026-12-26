@@ -8,9 +8,10 @@ from math import ceil
 from random import Random
 import threading
 
-from .graph_models import Autoencoder, Forest, Graph, Masked, Temporal, fit, NAMES, OPS
+from .graph_models import Autoencoder, Forest, Graph, Masked, Temporal, fit, NAMES, OPS, EXTENDED, CATALOG
 
 TRAINING = "synthetic-workflows/3"
+EXTENDED_TRAINING = "synthetic-workflows/4"
 FIT_SEED = 9216
 _LOCK = threading.Lock()
 
@@ -87,10 +88,10 @@ def calibrate(model, graphs):
     values = sorted(value for g in graphs for value in percentages(model, g).values())
     if not values:
         raise ValueError("EMPTY_CALIBRATION")
-    return values[ceil(.95 * len(values)) - 1]
+    return max(getattr(model, "floor", 0.), values[ceil(.95 * len(values)) - 1])
 
 
-@lru_cache(maxsize=len(NAMES))
+@lru_cache(maxsize=len(CATALOG))
 def ready(name):
     train, validation = reference()
     model = fit(name, train, FIT_SEED)
@@ -130,17 +131,21 @@ def _explain(model, graph, values, ranked):
             losses.extend(1 - model.edge(trial, i, j) for j in trial.children[i])
             new = sum(losses) / len(losses)
         else:
-            raise ValueError("INVALID_ALGORITHM")
+            # Some v4 methods change the entire context on replacement. Recompute
+            # rather than approximating the local effect with frozen neighbors.
+            new = model.predict(trial).get(key)
+            if new is None:
+                continue
         delta = round(values[key] - round(100 * new, 4), 4)
         rows.append(dict(event_id=key, score=values[key], alternative=OPS[alternative], delta=delta,
                          explanation=f"{OPS[op]} → {OPS[alternative]} · Δ {delta:+.2f} pp"))
     return rows
 
 
-def score(trace, params, cancelled=lambda: False):
+def score(trace, params, cancelled=lambda: False, *, db=None):
     """Offline, bounded novelty ranking. The frozen query and its results stay untouched."""
     name = params.get("algorithm", "all")
-    if not isinstance(name, str) or (name != "all" and name not in NAMES):
+    if not isinstance(name, str) or (name not in ("all", "extended") and name not in CATALOG):
         raise ValueError("INVALID_ALGORITHM")
     if cancelled():
         raise ValueError("CANCELLED")
@@ -149,9 +154,8 @@ def score(trace, params, cancelled=lambda: False):
     links = [link for link in trace["links"] if link[0] in ids and link[1] in ids]
     graph = Graph(events, links)
     outputs = []
-    for key, label in NAMES.items():
-        if name not in ("all", key):
-            continue
+    family = NAMES if name == "all" else EXTENDED if name == "extended" else {name: CATALOG[name]}
+    for key, label in family.items():
         if cancelled():
             raise ValueError("CANCELLED")
         # Do not train the same weights concurrently in two open cases.
@@ -161,8 +165,20 @@ def score(trace, params, cancelled=lambda: False):
         if cancelled():
             raise ValueError("CANCELLED")
         ranked = sorted(values, key=lambda k: (-values[k], k))
+        limit = 24 if key in NAMES or len(events) <= 100 else 8 if len(events) <= 500 else 3
+        unknown = len(events)-len(graph.ids)
+        isolated = len(graph.ids)-len(graph.active)
         outputs.append(dict(id=key, name=label, threshold=threshold, scored=len(values),
+                            reasons=dict(unknown=unknown, isolated=isolated,
+                                         other=len(graph.active)-len(values)),
                             abstained=len(events) - len(values),
                             flagged=sum(x > threshold for x in values.values()),
-                            ranked=_explain(model, graph, values, ranked[:24])))
-    return dict(models=outputs, events=len(events), truncated=trace["truncated"], training=TRAINING)
+                            ranked=_explain(model, graph, values, ranked[:limit])))
+    result = dict(models=outputs, events=len(events), truncated=trace["truncated"], training=TRAINING)
+    if name in EXTENDED or name == "extended":
+        from .model_v4 import activity_scores
+        result["training"] = EXTENDED_TRAINING
+        local = activity_scores(events, db)
+        result["activity"] = dict(scored=len(local), abstained=len(events)-len(local),
+                                  ranked=sorted(local.values(), key=lambda x: (-x["score"], x["event_id"]))[:24])
+    return result

@@ -7,15 +7,17 @@ from hashlib import sha256
 import json
 from math import ceil, log2
 from pathlib import Path
+from random import Random
+from copy import copy
 import secrets
 import tempfile
 from time import perf_counter
 
 from . import research
 from .adapters import canonical
-from .graph_models import Graph, NAMES, fit
+from .graph_models import Graph, CATALOG as NAMES, EXTENDED, fit
 
-VERSION = "tracegraph.lab/3.0"
+VERSION = "tracegraph.lab/4.0"
 FIXED = (400, 500, 600, 700, 800)
 
 
@@ -90,11 +92,43 @@ def drift(training, tests):
     return dict(js=value, train_known=left.total(), holdout_known=right.total())
 
 
-def _thin(g):
-    """Predeclared input stress test. Remove every fifth directed edge at inference only."""
+def confidence(trials, seed, repetitions=400):
+    """Resample whole scenes rather than treating correlated nodes as independent."""
+    rng = Random(seed)
+    columns = ("f1", "precision", "recall", "coverage")
+    samples = {field: [] for field in columns}
+    if len(trials) > 1:
+        for _ in range(repetitions):
+            total = Counter()
+            for _ in trials:
+                total.update(rng.choice(trials))
+            outcome = metrics(total)
+            for field in columns:
+                if outcome[field] is not None:
+                    samples[field].append(outcome[field])
+    result = {}
+    for field, values in samples.items():
+        values.sort()
+        n = len(values)
+        result[field] = ([values[ceil(.025*n)-1], values[ceil(.975*n)-1]]
+                         if n >= max(2, repetitions//2) else None)
+    return dict(result, method="scene-bootstrap-95", repetitions=repetitions,
+                defined={k: len(v) for k, v in samples.items()})
+
+
+def _thin(g, rng=None):
+    """Remove every fifth edge by default, or sample the same number without replacement."""
     events = [dict(id=key, t=g.times[i], op=research.OPS[g.ops[i]]) for i, key in enumerate(g.ids)]
-    edges = [(g.ids[i], g.ids[j]) for n, (i, j) in enumerate(g.edges) if n % 5]
-    return Graph(events, edges)
+    removed = set(range(0, len(g.edges), 5))
+    if rng is not None:
+        removed = set(rng.sample(range(len(g.edges)), len(removed)))
+    for row, role in zip(events, g.roles):
+        row["kind"] = role[0]
+    edges = [(g.ids[i], g.ids[j], g.relations.get((i, j), "adjacent"))
+             for n, (i, j) in enumerate(g.edges) if n not in removed]
+    result = Graph(events, edges)
+    result.total = g.total
+    return result
 
 
 def _check(cancelled):
@@ -104,10 +138,69 @@ def _check(cancelled):
 
 def _fit(name, seed, train, validation, percentile, noise, relative):
     model = fit(name, train, seed, corruption=noise / 100, relative=relative)
+    return model, _cut(model, validation, percentile)
+
+
+def _cut(model, validation, percentile):
     values = sorted(v for g in validation for v in research.percentages(model, g).values())
     if not values:
         raise ValueError("EMPTY_CALIBRATION")
-    return model, values[ceil(percentile * len(values) / 100) - 1]
+    return max(getattr(model, "floor", 0.), values[ceil(percentile * len(values) / 100) - 1])
+
+
+def transitions(g):
+    return Counter((g.ops[i], g.ops[j]) for i, j in g.edges)
+
+
+def transition_distance(training, graph):
+    """Jensen-Shannon divergence in bits between directed operation-pair distributions."""
+    test = transitions(graph)
+    if not training or not test:
+        return 1.
+    a, b = training.total(), test.total()
+    value = 0.
+    for k in training.keys() | test.keys():
+        p, q = training[k] / a, test[k] / b
+        mid = (p + q) / 2
+        value += sum(.5*x*log2(x/mid) for x in (p, q) if x)
+    return round(value, 8)
+
+
+def local_policy(model, train, calibration, percentile):
+    """A split-calibration guard fitted without access to held-out events or labels."""
+    if len(calibration) < 10:
+        raise ValueError("INSUFFICIENT_REFERENCE")
+    pairs = Counter()
+    for graph in train:
+        pairs.update(transitions(graph))
+    distances, coverage, values = [], [], []
+    for g in calibration:
+        scores = research.percentages(model, g)
+        if len(scores) < 8:
+            raise ValueError("INSUFFICIENT_REFERENCE")
+        values.extend(scores.values())
+        distances.append(transition_distance(pairs, g))
+        coverage.append(len(scores)/g.total)
+    # Two independent bounds, not a claimed joint false-positive guarantee.
+    n = len(calibration)
+    policy = dict(min_scored=8, min_coverage=sorted(coverage)[ceil(.05*n)-1],
+                  max_pair_js=sorted(distances)[ceil(.95*n)-1], calibration_scores=len(values),
+                  calibration_graphs=n, threshold=sorted(values)[ceil(percentile*len(values)/100)-1])
+    return pairs, policy
+
+
+def screened(model, scene, policy=None):
+    values = research.percentages(model, scene)
+    if policy is None:
+        return values, None
+    pairs, limits = policy
+    if len(values) < limits["min_scored"]:
+        return {}, "small_sample"
+    if len(values)/scene.total < limits["min_coverage"]:
+        return {}, "low_coverage"
+    if transition_distance(pairs, scene) > limits["max_pair_js"]:
+        return {}, "transition_shift"
+    return values, None
 
 
 def _hash(data):
@@ -131,27 +224,59 @@ def experiment(params, cancelled=lambda: False, *, data=None, source=None, point
             or not 0 <= seed < 2**31 or type(percentile) is not int or not 80 <= percentile <= 99
             or type(noise) is not int or not 0 <= noise <= 75):
         raise ValueError("INVALID_EXPERIMENT")
+    guarded = params.get("guarded", False)
+    if type(guarded) is not bool or guarded and data is None:
+        raise ValueError("INVALID_EXPERIMENT")
     train, validation, tests = synthetic() if data is None else data
     dataset = "synthetic-regression/2" if data is None else "local-" + source
     options = dict(id=name, name=NAMES[name], seed=seed, percentile=percentile, version=VERSION,
-                   dataset=dataset, training=research.TRAINING, corruption=noise if name == "sage" else 0)
+                   dataset=dataset, training=("local-" + source if data is not None else
+                      research.EXTENDED_TRAINING if name in EXTENDED else research.TRAINING),
+                   corruption=noise if name in ("sage", "sage4", "ensemble") else 0)
+    options["guarded"] = guarded
     start = perf_counter()
     model, threshold = _fit(name, seed, train, validation, percentile, noise, True)
+    policy = local_policy(model, train, validation, percentile) if guarded else None
+    if policy is not None:
+        threshold = policy[1]["threshold"]
+    rejected = Counter()
     fit_ms = round((perf_counter() - start) * 1000, 3)
     scores, durations, trials = [], [], []
-    counts, edge_loss = Counter(), Counter()
+    counts, edge_loss, random_loss = Counter(), Counter(), Counter()
+    graph_counts = []
+    rng = Random(seed)
     for scene, labels in tests:
         _check(cancelled)
         start = perf_counter()
-        values = research.percentages(model, scene)
+        values, cause = screened(model, scene, policy)
+        if cause:
+            rejected[cause] += 1
         durations.append((perf_counter() - start) * 1000)
         scores.extend((v, labels[k]) for k, v in values.items() if labels[k] is not None)
         trial = tally(labels, values, threshold)
         counts.update(trial)
         trials.append(metrics(trial))
-        edge_loss.update(tally(labels, research.percentages(model, _thin(scene)), threshold))
-    ablations = [dict(name="drop-20pct-edges", **metrics(edge_loss))]
-    if name == "sage":
+        graph_counts.append(trial)
+        random_loss.update(tally(labels, screened(model, _thin(scene, rng), policy)[0], threshold))
+        edge_loss.update(tally(labels, screened(model, _thin(scene), policy)[0], threshold))
+    ablations = [dict(name="drop-20pct-edges", **metrics(edge_loss)),
+                 dict(name="random-20pct-edges", **metrics(random_loss))]
+    if not guarded and name == "sage4":
+        for label in ("v3", "no-neural", "no-fanout-guard"):
+            other = copy(model)
+            if label == "v3":
+                other = model.net
+            elif label == "no-neural":
+                other.weight = 0.
+            else:
+                other.guard = 0
+            cut = _cut(other, validation, percentile)
+            reduced = Counter()
+            for g, truth in tests:
+                _check(cancelled)
+                reduced.update(tally(truth, research.percentages(other, g), cut))
+            ablations.append(dict(name=label, threshold=cut, **metrics(reduced)))
+    if not guarded and name == "sage":
         for label, amount, relative in (("v2", 0, False), ("no-denoising", 0, True),
                                         ("no-relative", noise, False)):
             _check(cancelled)
@@ -164,6 +289,8 @@ def experiment(params, cancelled=lambda: False, *, data=None, source=None, point
     return dict(**options, run_id=_hash(options), threshold=threshold, fit_ms=fit_ms,
                 p95_ms=round(sorted(durations)[ceil(.95 * len(durations)) - 1], 4),
                 graphs=len(tests), nodes=sum(len(y) for _, y in tests), pooled=metrics(counts),
+                guard=dict(limits=policy[1], abstained=dict(rejected)) if policy else None,
+                confidence=confidence(graph_counts, seed),
                 split=dict(train=len(train), calibration=len(validation), holdout=len(tests)),
                 drift=drift(train, tests), ablation=ablations, **curves(scores, points),
                 trials=trials if data is not None else [])

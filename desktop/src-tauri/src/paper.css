@@ -1,0 +1,25 @@
+*{box-sizing:border-box}
+:root{font:16px/1.65 "Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",Arial,sans-serif;background:#f4f7f9;color:#162d43}
+body{max-width:1050px;margin:auto;padding:5vw 24px 80px}
+#start{color:#006757;font-size:13px;font-weight:700;letter-spacing:.09em}
+h1{margin:10px 0;font-size:clamp(30px,4vw,48px);letter-spacing:-.04em}
+h2{margin:0}p{margin:.5em 0 1.2em;color:#455a70}
+label,summary,a{cursor:pointer;color:#006757;font-weight:600}
+:focus-visible{outline:3px solid #249fe1;outline-offset:2px}
+#counts{accent-color:#006757}label{margin-left:8px}
+section,article{margin-top:16px;border:1px solid #cddae3;border-radius:14px;background:white}
+section{overflow-x:auto;margin-bottom:16px}table{width:100%;border-collapse:collapse;font-size:14px}
+td,th{text-align:right;border-bottom:1px solid #dce6ed;padding:11px 14px;font-variant-numeric:tabular-nums}
+th{color:#51667a;font-size:12px}th:first-child,td:first-child{text-align:left;white-space:nowrap}
+tbody tr:hover{background:#e7f8f5}
+.count{display:none}#counts:checked~section .count{display:table-cell}#counts:checked~section .measure{display:none}
+article{margin-top:32px;padding:2.4vw;scroll-margin-top:18px}
+article:target{outline:2px solid #00876f}article a{float:right;font-size:14px}
+figure{margin:0}figcaption{font-weight:630;font-size:15px}
+.pair,.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,295px),1fr));gap:10px 25px}
+.grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr));font-size:14px;font-variant-numeric:tabular-nums}
+.grid b{color:#536e85;display:block;font-weight:500;font-size:12px;margin-top:14px}
+svg{width:100%}svg text{text-anchor:middle;fill:#415d74;font-size:10px}
+path{stroke:#d9e4eb;stroke-width:.7}polyline{stroke-width:2.7;stroke:#007163;fill:none}figure+figure polyline{stroke:#365fbc}
+article details{padding:12px 0;border-top:1px solid #dce6ed}details:last-child{padding-bottom:0}
+@media print{body{padding:0}article{break-inside:avoid}article a{display:none}}

@@ -61,3 +61,9 @@ review.json
 private.json
 policy.json
 positives.bin
+*.tsr
+*.tsq
+*.bin
+*.cdx.json
+release.json
+stream.sqlite

@@ -280,7 +280,7 @@ export default function OrbitGraph(p:Props) {
           const lit=visible.has(a)&&visible.has(b)&&(!p.path.length||p.path[p.path.indexOf(a)+1]===b)
           const color='var(--'+kind+')'
           return <g key={i} opacity={lit?1:.13}>
-            <path d={path} stroke={color} fill="none" strokeWidth={a===active||b===active?2.6:1.65}
+            <path data-kind={kind} d={path} stroke={color} fill="none" strokeWidth={a===active||b===active?2.6:1.65}
               strokeDasharray={kind==='actor'?'5 4':undefined} markerEnd={'url(#arrow3'+kind+')'}/>
             {lit && (p.playing || p.path.length>0) && <circle r="3.3" fill={color} className="flowDot">
               <animateMotion path={path} dur="1.5s" repeatCount="indefinite"/>
@@ -302,6 +302,9 @@ export default function OrbitGraph(p:Props) {
         return <button key={e.id} disabled={review} data-action="orb" className={['orb',shape,tone,active===e.id?'picked':'',
           seed===e.id?'anchor':'',visible.has(e.id)?'':'dim'].join(' ')}
           title={item.host+' · '+eventTitle(item)+' · '+label} aria-pressed={active===e.id} style={{left:x,top:y,width:diameter,height:diameter}}
+          aria-label={item.host+' · '+eventTitle(item)+' · '+label+(seed===e.id?t(' · 起点',' · Seed'):'')}
+          aria-keyshortcuts="Alt+Enter"
+          onKeyDown={ev=>{if(ev.altKey&&ev.key==='Enter'){ev.preventDefault();if(!ev.repeat)restart(e)}}}
           onPointerEnter={()=>over(i)} onPointerLeave={()=>over(undefined)}
           onClick={()=>select(e)} onDoubleClick={()=>restart(e)}><i><Icon/></i>
           {shown.has(i) && <span className={above.has(i)?'above':undefined}>{abbreviated(eventTitle(item),15)}</span>}</button>

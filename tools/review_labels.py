@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from tracegraph import graph, labels, research, store  # noqa: E402
 from tracegraph.adapters import canonical  # noqa: E402
-from tracegraph.graph_models import NAMES, Graph, OPS  # noqa: E402
+from tracegraph.graph_models import CATALOG as NAMES, Graph, OPS  # noqa: E402
 from tools.evaluate_models import metrics, tally, unique  # noqa: E402
 
 VERSION = "tracegraph.blind/1"
@@ -154,6 +154,31 @@ def read_sheet(path, tasks):
     return name.casefold(), decisions
 
 
+def agreement(x, y):
+    """Binary Cohen kappa on mutually definite pairs, including disagreements."""
+    check(x.keys() == y.keys())
+    table = [[0, 0], [0, 0]]
+    unknown_a = unknown_b = both = 0
+    for key, a in x.items():
+        b = y[key]
+        check(a in labels.VOTES and b in labels.VOTES)
+        unknown_a += a == "unknown"
+        unknown_b += b == "unknown"
+        both += a == b == "unknown"
+        if "unknown" not in (a, b):
+            table[int(labels.VOTES[a])][int(labels.VOTES[b])] += 1
+    (nn, na), (an, aa) = table
+    n = nn+na+an+aa
+    expected = (nn+na)*(nn+an) + (an+aa)*(na+aa)
+    denom = n*n - expected
+    return dict(definite=n, definite_disagreement=na+an,
+                unknown_a=unknown_a, unknown_b=unknown_b, both_unknown=both,
+                excluded_unknown=len(x)-n, table_normal_anomaly=table,
+                observed=round((nn+aa)/n, 6) if n else None,
+                expected=round(expected/(n*n), 6) if n else None,
+                cohen_kappa=round(((nn+aa)*n-expected)/denom, 6) if denom else None)
+
+
 def merge(root, private, fingerprint, a, b, output):
     study = read(private)
     check(study["version"] == VERSION and digest(study) == fingerprint)
@@ -168,7 +193,8 @@ def merge(root, private, fingerprint, a, b, output):
     truth = {k: labels.reconcile(x[k], y[k]) for k in sorted(x)}
     counts = Counter(truth.values())
     stats = dict(total=len(truth), positives=counts[True], negatives=counts[False],
-                 unresolved=counts[None], disagreements=sum(x[k] != y[k] for k in truth))
+                 unresolved=counts[None], disagreements=sum(x[k] != y[k] for k in truth),
+                 agreement=agreement(x, y))
     data = dict(version=VERSION, case_id=case, snapshot_id=sid, labels=truth, stats=stats,
                 packet=fingerprint, sheets=[digest(read(p)) for p in (a, b)])
     save(output, data)
@@ -189,7 +215,8 @@ def evaluate(root, path, fingerprint, algorithm="sage"):
             links = [(r["id"], key) if pos == "before" else (key, r["id"]) for pos, r in details[1:]]
             g = Graph([dict(r) for _, r in details], links)
             counts.update(tally({key: label}, research.percentages(model, g), threshold))
-    return dict(algorithm=algorithm, training=research.TRAINING, threshold=threshold,
+    return dict(algorithm=algorithm, training=research.EXTENDED_TRAINING if algorithm in research.EXTENDED
+                else research.TRAINING, threshold=threshold,
                 context="direct-star/8+8", pooled=metrics(counts))
 
 

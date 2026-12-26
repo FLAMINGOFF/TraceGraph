@@ -254,7 +254,7 @@ export default function Graph({ locked, view, trace, seed, active, t, select, re
             const color = 'var(--' + kind + ', var(--muted))'
             const faded = featured && (path.length ? !pathEdges.has(JSON.stringify([a,b])) : !(featured.has(a) && featured.has(b)))
             return <g key={i} opacity={faded ? .16 : 1}>
-              <path d={r.path} fill="none" stroke={color} strokeWidth={active === a || active === b ? 2.5 : 1.75}
+              <path data-kind={kind} d={r.path} fill="none" stroke={color} strokeWidth={active === a || active === b ? 2.5 : 1.75}
                 strokeDasharray={kind === 'actor' ? '5 5' : undefined}
                 markerEnd={['actor', 'version', 'network', 'create'].includes(kind) ? 'url(#' + kind + ')' : undefined} />
               {scale > .63 && <g transform={'translate(' + r.x + ' ' + r.y + ')'}>
@@ -269,6 +269,9 @@ export default function Graph({ locked, view, trace, seed, active, t, select, re
           const { Icon, label, tone } = opInfo(e.op, t)
           return <button className={['node', tone, active === e.id ? 'chosen' : '', featured && !featured.has(e.id) ? 'faded' : '', context.has(e.id) ? 'context' : ''].join(' ')}
             style={{ left: left - W / 2, top: top - H / 2, width: W, height: H }} key={e.id} data-id={item.id}
+            aria-pressed={active===e.id} aria-keyshortcuts="Alt+Enter"
+            aria-label={item.host+' · '+eventTitle(item)+' · '+label+(seed===e.id?t(' · 起点',' · Seed'):'')+(context.has(e.id)?t(' · 窗外',' · Outside'):'')}
+            onKeyDown={ev=>{if(ev.altKey&&ev.key==='Enter'){ev.preventDefault();if(!ev.repeat)restart(e)}}}
             title={item.host + '  /  ' + eventTitle(item) + '\n' + t('双击以此事件为起点', 'Double-click to trace from this event')}
             onClick={() => pick(e)} onDoubleClick={() => restart(e)}>
             <span className="chip"><Icon /></span>

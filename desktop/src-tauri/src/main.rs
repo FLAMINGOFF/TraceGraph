@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod paper;
 mod replay;
 use serde_json::{json, Value};
 use std::{
@@ -209,6 +210,12 @@ async fn dispatch(engine: State<'_, Arc<Engine>>, method: String, mut params: Va
                 | "journal"
                 | "lab"
                 | "lab_export"
+                | "save_study"
+                | "insight"
+                | "tasks"
+                | "gate"
+                | "decision"
+                | "request"
                 | "review"
                 | "annotate"
                 | "read_article"
@@ -222,6 +229,9 @@ async fn dispatch(engine: State<'_, Arc<Engine>>, method: String, mut params: Va
         params.as_object_mut().unwrap().remove("path");
         if matches!(method.as_str(), "save_replay" | "open_replay") {
             return replay::dispatch(&method, &params);
+        }
+        if method == "save_study" {
+            return paper::dispatch(&params);
         }
         if method == "read_article" {
             let Some(path) = rfd::FileDialog::new()

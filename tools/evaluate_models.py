@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from tracegraph import graph, research, store  # noqa: E402
 from tracegraph.lab import tally, metrics  # noqa: E402
-from tracegraph.graph_models import NAMES, Graph, fit  # noqa: E402
+from tracegraph.graph_models import CATALOG as NAMES, Graph, fit  # noqa: E402
 
 SPLITS = {"train", "calibration", "holdout"}
 SEEDS = (400, 500, 600, 700, 800)
@@ -63,7 +63,7 @@ def from_cases(root, plan):
             require(store._file_hash(path) == digest)
         with closing(store.open_snapshot(root, case, sid)) as db:
             events = [dict(row) for row in db.execute(
-                "SELECT id,op,t FROM events WHERE lo>=? AND hi<? ORDER BY t,id LIMIT 2001", (low, high))]
+                "SELECT id,op,t,kind FROM events WHERE lo>=? AND hi<? ORDER BY t,id LIMIT 2001", (low, high))]
             ids = {r["id"] for r in events}
             require(0 < len(ids) <= 2000 and not ids.intersection(event_ids))
             event_ids.update(ids)
@@ -74,9 +74,9 @@ def from_cases(root, plan):
                         "SELECT raw_digest FROM observations WHERE event_id=? AND status IN ('added','bridge')",
                         (key,)):
                     observed.add(digest)
-                for source, in db.execute("SELECT src FROM edges WHERE dst=?", (key,)):
+                for source, relation in db.execute("SELECT src,kind FROM edges WHERE dst=?", (key,)):
                     if source in ids:
-                        links.append([source, key])
+                        links.append([source, key, relation])
                         require(len(links) <= 6000)
             require(not digests.intersection(observed))
             digests.update(observed)

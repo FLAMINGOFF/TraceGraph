@@ -34,11 +34,11 @@ def verify(folder, digest, case_id, sid):
             raise ValueError("INDEX_CHANGED")
 
 
-def preview(folder, *, seed, direction, strict, hops, max_nodes, max_edges, reveal):
+def preview(folder, *, seed, direction, strict, hops, max_nodes, max_edges, reveal, mapped=False):
     table = folder / "identities.sqlite"
     uri = table.resolve().as_uri() + "?mode=ro&immutable=1"
     with closing(sqlite3.connect(uri, uri=True)) as db, \
-            closing(analytics_index.Index(folder / (direction + ".csr"))) as index:
+            closing(analytics_index.Index(folder / (direction + ".csr"), mapped=mapped)) as index:
         db.execute("PRAGMA trusted_schema=OFF")
         start = db.execute("SELECT ord FROM nodes WHERE id=?", (seed,)).fetchone()
         if not start:
@@ -72,6 +72,7 @@ def main():
     command.add_argument("--max-nodes", type=int, default=300)
     command.add_argument("--max-edges", type=int, default=600)
     command.add_argument("--show-ids", action="store_true")
+    command.add_argument("--mapped",action="store_true")
     args = parser.parse_args()
     try:
         dest = args.index
@@ -87,7 +88,7 @@ def main():
             verify(dest, args.digest, args.case_id, sid)
             result = preview(dest, seed=args.seed, direction=args.direction, strict=args.strict,
                              hops=args.max_hops, max_nodes=args.max_nodes, max_edges=args.max_edges,
-                             reveal=args.show_ids)
+                             reveal=args.show_ids, mapped=args.mapped)
         print(json.dumps(dict(result, snapshot_id=sid)))
     except ImportError:
         print("INSTALL_NUMPY_FOR_BUILD", file=sys.stderr)

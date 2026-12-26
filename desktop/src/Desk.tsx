@@ -1,11 +1,11 @@
 import {useRef, useState} from 'react'
 import {ChevronRight, Loader2} from 'lucide-react'
 import {call} from './bridge'
-import {CaseItem, CaseRef, EventRow, Params, Trace, Translate, View, abbreviated, codeOf, eventTitle} from './model'
+import {CaseItem, CaseRef, EventRow, Params, Run, Trace, Translate, View, abbreviated, codeOf, eventTitle} from './model'
 
 export type Tools = {
   refCase: CaseRef; current: CaseItem; cases: CaseItem[]; trace: Trace; seed: EventRow; active: EventRow
-  query: Params; view: View; masked: boolean; t: Translate; inspect: (id:string)=>void
+  openRun: (saved:Run)=>void; query: Params; view: View; masked: boolean; t: Translate; inspect: (id:string)=>void
 }
 
 export const pinned = (p:Tools) => ({...p.refCase,run_id:p.trace.run_id})

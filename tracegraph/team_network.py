@@ -16,7 +16,8 @@ import sys
 import threading
 import warnings
 
-from . import locker, store
+import time
+from . import locker, store, federation
 
 FRAME = 16 * 1024
 REPLY = 8 * 1024 * 1024
@@ -32,6 +33,9 @@ FIELDS = {
     "identities": {"host", "limit", "start", "end"},
     "hypotheses": {"host", "limit", "start", "end", "language", "exclude"},
     "trace": {"seed", "direction", "strict", "start", "end", "max_hops", "max_events", "max_edges"},
+    "tasks":set(),
+    "request":{"run_id","assignee","purpose"},
+    "decision":{"task","decision"},
     "notes": set(),
     "note": {"text", "event_id", "assignee"},
     "review": {"event_id"},
@@ -96,19 +100,21 @@ def policy(path):
     if path.is_symlink() or not path.is_file() or path.stat().st_size > 65536:
         raise ValueError("INVALID_POLICY")
     data = _json(path.read_bytes())
-    if (set(data) != {"version", "members"} or type(data["version"]) is not int or data["version"] != 1
+    if (set(data) != {"version", "members"} or type(data["version"]) is not int or data["version"] not in (1, 2)
             or not isinstance(data["members"], list) or len(data["members"]) > 128):
         raise ValueError("INVALID_POLICY")
     result = {}
     for item in data["members"]:
-        if not isinstance(item, dict) or set(item) != {"sha256", "case_id", "user"}:
+        if not isinstance(item,dict) or (data["version"]==1 and set(item)!={"sha256","case_id","user"}):
             raise ValueError("INVALID_POLICY")
+        if data["version"]==2:
+            federation.rule(item,FIELDS)
         pin, case, user = item["sha256"], item["case_id"], item["user"]
         if (not isinstance(pin, str) or not store.ID.fullmatch(pin) or pin in result
                 or not isinstance(case, str) or not store.CASE.fullmatch(case)
                 or store.RESERVED.fullmatch(case) or not isinstance(user, str) or not store.CASE.fullmatch(user)):
             raise ValueError("INVALID_POLICY")
-        result[pin] = (case, user)
+        result[pin] = (case, user) if data['version']==1 else item
     return result
 
 
@@ -134,7 +140,7 @@ def validate(frame):
         if k in FIELDS[method] and data.setdefault(k, cap) > cap:
             raise ValueError("REQUEST_DENIED")
     if ((method == "trace" and "seed" not in data) or (method == "note" and "text" not in data)
-            or (method in ("review", "annotate") and data.keys() != FIELDS[method])):
+            or (method in ("review", "annotate", "request", "decision") and data.keys() != FIELDS[method])):
         raise ValueError("REQUEST_DENIED")
     return method, data
 
@@ -213,13 +219,31 @@ class Handler(socketserver.BaseRequestHandler):
 
     def converse(self, channel, stream, pin):
         root, path = self.server.root, self.server.policy_path
-        case, user = policy(path)[pin]
+        binding = policy(path)[pin]
+        limits = binding if isinstance(binding,dict) else {}
+        if limits:
+            case,user = limits["case_id"],limits["user"]
+            root = federation.tenant_root(root,limits["tenant"])
+        else:
+            case,user = binding
+        expiry=limits.get("until",float("inf"))
+        federation.require(time.time()<expiry)
         if not locker.exists(root, case):
             raise ValueError("NOT_AUTHORIZED")
-        channel.sendall(b'{"ready":1}\n')
+        ready = {"ready":1}
+        if "credential" in limits:
+            ready["assertion"],check = federation.begin(limits["credential"])
+        if "sso" in limits:
+            ready["sso"]=True
+        channel.sendall(_encode(ready,FRAME))
         login = _read(stream)
+        if "credential" in limits:
+            check(login.pop("assertion"))
+        if "sso" in limits:
+            expiry=min(expiry,federation.token_expiry(login.pop("token"),limits["sso"],pin))
         if (set(login) != {"password", "case_id", "user"} or login["case_id"] != case or login["user"] != user
-                or not isinstance(login["password"], str) or not 12 <= len(login["password"]) <= 1024):
+                or not isinstance(login["password"], str) or not 12 <= len(login["password"]) <= 1024
+                or time.time()>=expiry or policy(path).get(pin)!=binding):
             raise ValueError("NOT_AUTHORIZED")
         engine = Worker(root, case)
         try:
@@ -229,10 +253,12 @@ class Handler(socketserver.BaseRequestHandler):
             channel.sendall(b'{"ok":true}\n')
             for _ in range(MAX_CALLS):
                 frame = _read(stream)
-                if policy(path).get(pin) != (case, user) or not locker.exists(root, case):
+                if time.time()>=expiry or policy(path).get(pin)!=binding or not locker.exists(root, case):
                     raise ValueError("NOT_AUTHORIZED")
                 try:
                     method, data = validate(frame)
+                    if limits and method not in limits["methods"]:
+                        raise ValueError("REQUEST_DENIED")
                 except ValueError:
                     channel.sendall(b'{"error":"REQUEST_DENIED"}\n')
                     continue
@@ -290,7 +316,7 @@ def _receive(stream, limit):
 
 
 @contextmanager
-def connection(host, port, context, server_pin, case, user, prompt):
+def connection(host, port, context, server_pin, case, user, prompt, *, sso=None, fido=None):
     """Authenticate only after hostname, CA and explicit server pin verification."""
     if (context.verify_mode != ssl.CERT_REQUIRED or not context.check_hostname
             or context.minimum_version < ssl.TLSVersion.TLSv1_3):
@@ -300,9 +326,17 @@ def connection(host, port, context, server_pin, case, user, prompt):
             if sha256(channel.getpeercert(binary_form=True)).hexdigest() != server_pin:
                 raise ValueError("NOT_AUTHORIZED")
             channel.settimeout(135)
-            if _receive(stream, FRAME) != {"ready": 1}:
-                raise ValueError("NOT_AUTHORIZED")
-            channel.sendall(_encode(dict(case_id=case, user=user, password=prompt()), FRAME))
+            ready=_receive(stream,FRAME)
+            federation.require(ready.get("ready")==1 and ready.keys()<={"ready","assertion","sso"})
+            federation.require(("sso" in ready)==(sso is not None) and
+                               ("assertion" in ready)==(fido is not None))
+            extra={}
+            if fido is not None:
+                extra["assertion"]=fido(ready["assertion"])
+            if sso is not None:
+                extra["token"]=sso()
+            channel.sendall(_encode(dict(case_id=case, user=user, password=prompt(),**extra), FRAME))
+            del extra
             if _receive(stream, FRAME) != {"ok": True}:
                 raise ValueError("NOT_AUTHORIZED")
 
@@ -314,10 +348,10 @@ def connection(host, port, context, server_pin, case, user, prompt):
             yield call
 
 
-def _prompt():
+def _prompt(label="Member passphrase: "):
     with warnings.catch_warnings():
         warnings.simplefilter("error", getpass.GetPassWarning)
-        return getpass.getpass("Member passphrase: ")
+        return getpass.getpass(label)
 
 
 def main():
@@ -335,6 +369,8 @@ def main():
             sub.add_argument("--policy", type=Path, required=True)
             sub.add_argument("--bind", default="127.0.0.1")
         else:
+            sub.add_argument("--sso",action="store_true")
+            sub.add_argument("--fido",action="store_true")
             for field in ("host", "server-sha256", "case", "user"):
                 sub.add_argument("--" + field, required=True)
     args = parser.parse_args()
@@ -348,7 +384,9 @@ def main():
             with TeamServer((args.bind, args.port), args.root, args.policy, context) as instance:
                 instance.serve_forever()
         else:
-            with connection(args.host, args.port, context, args.server_sha256, args.case, args.user, _prompt) as call:
+            with connection(args.host, args.port, context, args.server_sha256, args.case, args.user, _prompt,
+                        sso=(lambda: _prompt("Certificate-bound identity assertion: ")) if args.sso else None,
+                        fido=federation.respond if args.fido else None) as call:
                 for _ in range(MAX_CALLS):
                     try:
                         method, params = validate(_read(sys.stdin.buffer))
