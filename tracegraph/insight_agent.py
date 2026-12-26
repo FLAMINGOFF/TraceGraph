@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 from collections import deque, defaultdict
+import time
 import http.client
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import re
@@ -34,7 +36,10 @@ def _compatible(question, name, backend):
                        '"topic" and "priority". topic must be one of '+", ".join(assistant.EXAMPLES)+
                        ". priority must be one of "+", ".join(assistant.PRIORITIES)+".")},
                        {"role":"user", "content":question}])
-    connection = http.client.HTTPConnection("127.0.0.1", int(port), timeout=8)
+    limit = os.getenv("TRACEGRAPH_AGENT_TIMEOUT", "8")
+    if not re.fullmatch(r"[0-9]{1,3}", limit) or not 1 <= int(limit) <= 180:
+        return None
+    connection = http.client.HTTPConnection("127.0.0.1", int(port), timeout=int(limit))
     try:
         connection.request("POST", "/v1/chat/completions", canonical(request).encode(),
                            {"Content-Type": "application/json"})
@@ -44,11 +49,14 @@ def _compatible(question, name, backend):
         raw = response.read(65_537)
         if len(raw)>65_536:
             return None
-        answer = json.loads(raw)["choices"][0]["message"]["content"]
+        response_data=json.loads(raw)
+        answer = response_data["choices"][0]["message"]["content"]
+        usage=response_data.get("usage")
+        tokens=usage.get("completion_tokens") if isinstance(usage,dict) else None
         plan = json.loads(answer, object_pairs_hook=store._strict_object)
         if (isinstance(plan, dict) and set(plan)=={"topic", "priority"} and
                 plan["topic"] in assistant.EXAMPLES and plan["priority"] in assistant.PRIORITIES):
-            return plan["topic"], plan["priority"], None
+            return plan["topic"], plan["priority"], tokens if type(tokens)==int and 0<=tokens<=4096 else None
     except (ValueError, TypeError, KeyError, IndexError, OSError, http.client.HTTPException, RecursionError):
         return None
     finally:
@@ -74,7 +82,7 @@ def _plan(question):
     return wanted or [assistant._intent(question)]
 
 
-def _advice(question, enabled, local, cancelled):
+def _advice(question, enabled, local, cancelled, metrics=None):
     checks = [dict(model="TraceGraph", status="offline", topic=local)]
     if not enabled or local in ("path", "inventory"):
         return checks, None
@@ -87,8 +95,9 @@ def _advice(question, enabled, local, cancelled):
     if not engines:
         checks.append(dict(model="Local", status="unavailable"))
     plans = []
-    for i, spec in enumerate(engines, 1):
-        store._check_cancel(cancelled)
+    def ask(item):
+        i,spec=item
+        start=time.perf_counter()
         engine, name = "ollama", spec
         if spec.startswith(("mlx:", "openai:", "ollama:", "deepseek:", "glm:")):
             engine, name = spec.split(":", 1)
@@ -97,8 +106,22 @@ def _advice(question, enabled, local, cancelled):
         if (re.fullmatch(r"[\w./:-]{1,128}", name) and not name.lower().endswith("cloud")
                 and "://" not in name and not name.startswith(("/", ".", "-"))):
             plan = assistant._local(question, name) if engine == "ollama" else _compatible(question, name, engine)
+        return tag,plan,round((time.perf_counter()-start)*1000,3)
+    store._check_cancel(cancelled)
+    # Preserve the legacy agent's ordered protocol. Only the aggregate-only
+    # panel dispatches concurrent provider requests.
+    if metrics is None:
+        answers=list(map(ask,enumerate(engines,1)))
+    else:
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            answers=list(pool.map(ask,enumerate(engines,1)))
+    for tag,plan,elapsed in answers:
+        store._check_cancel(cancelled)
         if plan is not None:
             plans.append(plan)
+        if metrics is not None:
+            metrics.append(dict(name=tag,elapsed_ms=elapsed,accepted=bool(plan and plan[0]==local),
+                                output_tokens=plan[2] if plan and type(plan[2])==int else None))
         status = "unavailable" if plan is None else ("agree" if plan[0] == local else "disagree")
         checks.append(dict(model=tag, status=status, topic=plan[0] if plan else None,
                            priority=plan[1] if plan else None))

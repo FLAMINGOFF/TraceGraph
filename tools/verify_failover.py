@@ -41,10 +41,12 @@ def rehearse(db):
                 services.append((server,sdk))
             baseline=services[0][1].call('search',pwd)
             assert baseline["total"]==5
+            services[0][1].standby=services[1][0].server_address
             services[0][0].shutdown()
             services[0][0].server_close()
+            assert services[0][1].call('search',pwd)==baseline
             assert services[1][1].call('search',pwd)==baseline
-            print("PASS same authenticated search after primary listener stopped and SDK switched")
+            print("PASS same authenticated search after primary listener stopped and SDK switched automatically")
             schedule=[dict(name="daily",interval=2147483648,tenant="lab",case_id=case)]
             task='daily.'+str(int(time.time())//2147483648)
             db.schedule(task)

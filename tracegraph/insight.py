@@ -172,7 +172,7 @@ def analyze(root, case, sid, db, trace, query, params, cancelled=lambda: False):
     section, language = params.get("section", "all"), params.get("language", "zh")
     masked = params.get("masked", True)
     model = params.get("model", False)
-    if section not in ("all", *SECTIONS, "plan", "machine", "panel") or language not in ("zh", "en"):
+    if section not in ("all", *SECTIONS, "plan", "machine", "panel", "reliability") or language not in ("zh", "en"):
         raise ValueError("INVALID_SECTION")
     if type(masked) is not bool or type(model) is not bool or (model and masked):
         raise ValueError("INVALID_MODEL")
@@ -195,6 +195,9 @@ def analyze(root, case, sid, db, trace, query, params, cancelled=lambda: False):
             from .insight_plan import recommend
             review = coverage(db, trace, query, store.manifest(root, case, sid), params, zh, cancelled)
             piece = recommend(trace, query, params, review, zh, cancelled)
+        elif key == "reliability":
+            from .reliability import assess
+            piece = assess(db, trace, query, store.manifest(root, case, sid), params, zh, cancelled)
         elif key == "machine":
             from .insight_machine import playback
             piece = playback(db, query, params, zh, masked, cancelled)

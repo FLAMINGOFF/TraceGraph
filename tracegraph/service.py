@@ -156,7 +156,7 @@ def dispatch(root, method, params, cancelled=lambda: False):
                 if role and role!="admin" and params.get("action")=="approve":
                     raise ValueError("ACCESS_DENIED")
                 if role=="viewer":
-                    params=dict(params,masked=True)
+                    params=dict(params,masked=True,_readonly=True)
             result = _run_action(roots[case], root, roots[other], owner, method, params, cancelled)
             if owner and method == "poll" and result["state"] in ("idle", "partial"):
                 actor["unchanged"] = True
@@ -230,12 +230,15 @@ def _dispatch(root, method, params, cancelled, identity_root, other_root, user):
         from .live import poll
         return poll(root, case, params, cancelled)
     if method == "remove":
-        return cases.remove(root, case, params)
+        from .retention import deletion
+        with deletion(root, case):
+            return cases.remove(root, case, params)
     if method == "import":
         if case.lower() == demo.CASE.lower():
             raise ValueError('DEMO_READ_ONLY')
         sources = params.get('sources') or [(params['kind'], Path(params['path']))]
-        return store.ingest(root, case, sources, build_graph=graph.build_graph, rules=graph.RULESET,
+        return store.ingest(root, case, sources, build_graph=(params["_stream_builder"] if callable(params.get("_stream_builder")) else graph.build_graph),
+                            rules=graph.RULESET,
                             parquet=params.get("parquet"), cancelled=cancelled,
                             **{k: params[k] for k in ('offset_us', 'uncertainty_us', 'plugin') if k in params})
     sid = params.get("snapshot_id") or store.current(root, case)

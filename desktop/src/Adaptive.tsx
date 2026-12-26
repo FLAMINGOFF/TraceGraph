@@ -13,8 +13,10 @@ type Data={
   adaptive:Count&{hosts:number;actors:number;drift:number|null;ood:number;ranked:History[]}
   online_sage?:Count&{novel:number;excess:number;ranked:Rank[]}
   structural:Learned
+  candidate_v6?:Learned&{channel:string}
+  dynamic_v6?:Learned
 }
-type Mode='online_sage'|'adaptive'|'structural'|'legacy'
+type Mode='online_sage'|'adaptive'|'structural'|'legacy'|'candidate_v6'|'dynamic_v6'
 
 export function Adaptive(p:Tools){
   const {t}=p,describe=labels(p)
@@ -28,10 +30,13 @@ export function Adaptive(p:Tools){
     ['online_sage',Activity,t('在线 GraphSAGE','Online GraphSAGE'),d?.online_sage],
     ['structural',Layers3,t('结构模型 v5','Structural v5'),d?.structural],
     ['legacy',Layers3,'GraphSAGE v4',d?.models[0]],
+    ['candidate_v6',Layers3,t('回溯模型 v6','Retrospective v6'),d?.candidate_v6],
+    ['dynamic_v6',Activity,t('动态 Transformer','Dynamic Transformer'),d?.dynamic_v6],
   ] as const
   const selected=modes.find(([key])=>mode===key)!
   const model=selected[3]
-  const learned=mode==='structural'?d?.structural:mode==='legacy'?d?.models[0]:null
+  const learned=mode==='structural'?d?.structural:mode==='legacy'?d?.models[0]:
+    mode==='candidate_v6'?d?.candidate_v6:mode==='dynamic_v6'?d?.dynamic_v6:null
   const stats=d?.adaptive
   const ranks=model?.ranked.filter(r=>!only||('support' in r?r.support===0:r.score>(learned?.threshold??100)))??[]
   return <>
@@ -51,7 +56,7 @@ export function Adaptive(p:Tools){
       </div>
       <p className="muted">{t('漂移比较每台主机在窗口前后的动作分布，范围为 0 到 1。横线表示缺少可比较的历史。',
         'Drift compares earlier and later action distributions by host on a 0–1 scale. A dash marks insufficient history.')}</p>
-      <div className="v5Modes">
+      <div className="v5Modes" style={{gridTemplateColumns:'repeat(auto-fit,minmax(min(100%, 220px),1fr))'}}>
         {modes.map(([key,Icon,title,m])=>m&&<button className="v5Mode" key={key}
           aria-pressed={mode===key} data-action={'baseline-'+key} onClick={()=>{set(key);filter(false)}}>
           <span><Icon/>{title}</span>
@@ -60,6 +65,14 @@ export function Adaptive(p:Tools){
           <small>{t('已评','Scored')} {m.scored} / {d.events}　·　{t('弃权','Abstained')} {m.abstained}</small>
         </button>)}
       </div>
+      {mode==='candidate_v6'&&<p className="muted">{t(
+        '回溯时可使用前后文。时间顺序不会生成证据边。当前分支',
+        'Retrospective analysis can use later observations. Time order never creates evidence edges. Selected branch'
+      )} · {d.candidate_v6?.channel}</p>}
+      {mode==='dynamic_v6'&&<p className="muted">{t(
+        '仅沿已知入边使用更早的观测。没有可用历史时弃权。',
+        'The forecast follows incoming edges to earlier observations only. Missing history results in abstention.'
+      )}</p>}
       <div className="inline v5Heading">
         <h3>{selected[2]} · {t('复核排序','Ranking')}</h3><div className="flex"/>
         {mode!=='online_sage'&&<label className="tick"><input type="checkbox" data-action="baseline-filter" checked={only} onChange={e=>filter(e.target.checked)}/>

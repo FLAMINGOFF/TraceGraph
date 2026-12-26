@@ -119,6 +119,15 @@ def check(home,db):
         try:
             sdk=gateway.SDK(*server.server_address,home/"ca.pem",home/"reader.pem",home/"reader.key")
             assert sdk.request("/health")["ok"]
+            assert sdk.request("/v1/session")["methods"]==["search","trace"]
+            from contextlib import closing
+            with closing(gateway.HTTPSConnection(*server.server_address,context=sdk.context)) as client:
+                client.request("GET","/")
+                response=client.getresponse()
+                assert response.status==200 and "nonce-" in response.getheader("Content-Security-Policy")
+                body=response.read()
+                assert b"/v1/session" in body and password.encode() not in body
+            print("PASS private console via authenticated TLS")
             assert "/v1/trace" in sdk.request("/v1/openapi.json")["paths"]
             assert sdk.call("search",password)["total"]==5
             assert len(sdk.call("trace",password,seed="e5")["events"])==3

@@ -65,8 +65,13 @@ def assemble(root, case, sid, db, trace, query, params, zh, masked, cancelled):
     topic = assistant._intent(question)
     counters = {k:stats[k] for k in ("relationships", "candidates", "unresolved")}
     counters.update(events=len(rows), topic=topic)
-    checks, plan = _advice(canonical(counters), params.get("model", False) and not masked, topic, cancelled)
+    from .graph_retrieval import Memory
+    metrics=[]
+    checks, plan = _advice(canonical(counters), params.get("model", False) and not masked, topic, cancelled, metrics)
     priority = plan[1] if plan else "chronological"
+    memory=Memory(data,cancelled)
+    hits,segments=memory.lookup(question,topic,priority,cancelled)
+    limited |= memory.limited
     order = [r["id"] for r in rows]
     issues = {code.split(":",1)[1] for code in data["issues"]}
     if priority == "latest":
@@ -137,6 +142,8 @@ def assemble(root, case, sid, db, trace, query, params, zh, masked, cancelled):
     # Re-open a bounded set of actual source rows, including any referenced bridges.
     keys = {k for agent in agents for k in agent["refs"]}
     keys |= {k for item in review for k in item["refs"]}
+    keys.update(item["ref"] for item in hits)
+    keys.update(ref for item in segments for ref in item["refs"])
     _verify(db, keys, cancelled)
     verified, capped = _raw(root, case, sid, db, [r for r in rows if r["id"] in keys], cancelled)
     limited |= capped
@@ -156,6 +163,9 @@ def assemble(root, case, sid, db, trace, query, params, zh, masked, cancelled):
         summary += t(" 数据或核验范围受限。", " Data or verification was limited.")
     add("report", summary, [k for k in order if k in verified],
         "review" if any(a["status"]=="review" for a in agents) or limited else "ok" if rows else "unknown")
-    return dict(agents=agents, checks=checks, summary=summary, report=report, review=review, limited=bool(limited),
+    for item in hits:
+        item["verified"]=item["ref"] in verified
+    retrieval=dict(hits=hits,providers=metrics,segments=segments,limited=memory.limited)
+    return dict(agents=agents, checks=checks, retrieval=retrieval, summary=summary, report=report, review=review, limited=bool(limited),
                 verified=len(verified), priority=priority, topic=topic, masked=masked,
-                audit=observed.token("panel/1",sid,params["run_id"],question,draft,checks,agents,report,review))
+                audit=observed.token("panel/1",sid,params["run_id"],question,draft,checks,agents,report,review,hits,segments))

@@ -11,6 +11,7 @@ import { Timeline } from './Panels'
 import Investigation from './Investigation'
 import { CaseActions } from './Manager'
 import Graph from './Graph'
+import CommandCenter,{Monitor} from './CommandCenter'
 import Studio from './Studio'
 import {Login} from './Access'
 import Dialogs, { DialogName, Modal } from './Dialogs'
@@ -20,6 +21,7 @@ import './v2.css'
 import './v3.css'
 import './v4.css'
 import './v5.css'
+import './v6.css'
 import AccessibilityMenu from './Accessibility'
 
 const demoName = 'Demo-01'
@@ -58,8 +60,8 @@ function App() {
   const [clock, adjust] = useState<Clock>({})
   const [selection, setSelection] = useState<EventRow>()
   const [result, display] = useState<Result>()
-  const [dialog, modal] = useState<DialogName|'studio'>()
-  const open = (name?: DialogName|'studio') => { play(false); adjust({}); modal(name) }
+  const [dialog, modal] = useState<DialogName|'studio'|'command'>()
+  const open = (name?: DialogName|'studio'|'command') => { play(false); adjust({}); modal(name) }
   const [inspection, inspect] = useState(0)
   const select = (event: EventRow) => {
     play(false)
@@ -262,6 +264,7 @@ function App() {
     ENGINE_UNAVAILABLE: t('引擎不可用，请检查本地运行环境。', 'Check your local engine and try again.'),
     SNAPSHOT_CHANGED: t('案件已有新快照，请重新打开。', 'The snapshot has changed. Reopen the case.'),
   }
+  const DialogDesk=dialog==='command'?CommandCenter:Studio
   return <main className={full ? 'full' : ''}>
     <header>
       <Brand />
@@ -303,6 +306,9 @@ function App() {
           onClick={() => submit({ ...query, direction: 'forward' })}>{t('正向追踪','Forward')}<ArrowRight/></button>
       </div>
       <div className="flex"/>
+      <button data-action="command" className="outline commandButton" aria-label={t('调查指挥中心','Command center')}
+        title={t('调查指挥中心','Command center')+' · Alt+C'} aria-haspopup="dialog" aria-keyshortcuts="Alt+C" disabled={!trace} onClick={()=>open('command')}>
+        <Crosshair/><span>{t('指挥中心','Command')}</span></button>
       <button data-action="studio" className="outline studioButton" aria-haspopup="dialog" aria-keyshortcuts="Alt+W" disabled={!trace} onClick={()=>open('studio')}>
         <FlaskConical/>{t('调查工作台','Workbench')}</button>
       <button data-action="strict"  className="strict" role="switch" aria-checked={query.strict} disabled={!seed}
@@ -353,14 +359,14 @@ function App() {
       </button>}
       <span className="footHint"><ShieldCheck/>{t('关联不代表内容来源已证实','A link does not prove content origin')}</span>
     </footer>
-    {dialog==='studio' && refCase && trace && seed && current && <Modal title={t('调查工作台','Investigation workbench')} close={()=>open()}>
-      <Studio openRun={saved=>reopen(refCase.case_id,saved.snapshot_id,saved)} key={JSON.stringify([trace.run_id,masked])} {...{refCase,current,cases,trace,seed,query,view,masked,t}} active={selection||seed} inspect={id=>{
+    {(dialog==='studio'||dialog==='command') && refCase && trace && seed && current && <Modal title={dialog==='command'?t('调查指挥中心','Investigation command center'):t('调查工作台','Investigation workbench')} close={()=>open()}>
+      <DialogDesk openRun={saved=>reopen(refCase.case_id,saved.snapshot_id,saved)} key={JSON.stringify([trace.run_id,masked])} {...{refCase,current,cases,trace,seed,query,view,masked,t}} active={selection||seed} inspect={id=>{
         const event=trace.events.find(row=>row.id===id)
         if(event){select(event);open()}
         else reopen(refCase.case_id,refCase.snapshot_id,undefined,id)
       }}/>
     </Modal>}
-    {dialog && dialog!=='studio' && <Dialogs runId={trace?.run_id} eventId={selection?.id} name={dialog} cases={cases} current={refCase} path={path} clock={clock} t={t} query={query} truncated={!!trace?.continuation}
+    {dialog && dialog!=='studio' && dialog!=='command' && <Dialogs runId={trace?.run_id} eventId={selection?.id} name={dialog} cases={cases} current={refCase} path={path} clock={clock} t={t} query={query} truncated={!!trace?.continuation}
       close={() => open(undefined)} apply={params => submit(params)} reopen={reopen} managed={managed} demo={showDemo} add={add} confirmExport={exportBundle}/>}
     {busy && <div className="veil">
       <div className="busy" role="status"><Loader2 className="spin"/>{status[busy]}…
@@ -376,4 +382,4 @@ function App() {
   </main>
 }
 
-createRoot(document.getElementById('root')!).render(<App/>)
+createRoot(document.getElementById('root')!).render((window as Window & {__TG_WALL__?:boolean}).__TG_WALL__?<Monitor/>:<App/>)

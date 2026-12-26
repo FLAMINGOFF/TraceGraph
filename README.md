@@ -2,11 +2,15 @@
 
 本地离线的事件溯源与依赖图调查工作台。用一条已知事件定位可能的上游输入，或追踪后续影响，再回到原始日志逐行核对。仅用于已获授权的离线数据。
 
-![TraceGraph 5.0 测试版，按信息增益比较补证方案](docs/figures/plan-v5.png)
+![TraceGraph 6.0 测试版，调查时间机与三维指挥中心](docs/figures/command-v6.png)
 
-**5.0.0 桌面测试版** · [5.0 调查指南](docs/V5DESK.md) · [English guide](docs/V5-EN.md) · [使用手册](docs/WORKBENCH.md) · [构建与验证](docs/DESKTOP.md) · [验收记录](PROGRESS.md) · [设计文档](docs/DESIGN.md) · [变更范围](TASKS.md)
+**6.0.0 桌面测试版** · [6.0 调查指南](docs/V6DESK.md) · [English guide](docs/V6-EN.md) · [使用手册](docs/WORKBENCH.md) · [构建与验证](docs/DESKTOP.md) · [验收记录](PROGRESS.md) · [设计文档](docs/DESIGN.md) · [变更范围](TASKS.md)
 
 面向受信任工作站上的个人与小组。支持中英文、深浅主题、二维图与三维主机图。测试安装包未使用发布者证书签名或 Apple 公证。首次使用建议先打开内置演示，使用真实数据前先阅读[加密与协作边界](docs/TEAM.md)。
+
+在演示案件里运行溯源，按 `Alt+C` 打开[三维调查指挥中心](docs/V6DESK.md)。用调查时间机固定一帧，在另一帧播放后续变化。按 `Alt+W` 打开[证据可靠性](docs/V6CASE.md)，将进程候选边先验调为零，检查哪些路径仍有支持。
+
+6.0 还增加[流式增量构图与分片查询](docs/V6STREAM.md)、[模型准入与公开样本对照](docs/V6MODELS.md)、[取证副本转换与本机推理](docs/V6CASE.md)、[案件保全、告警交接和网关](docs/V6OPS.md)及[安装包回退](docs/V6RELEASE.md)。研究、保全、网关及发布工具均独立运行，适用条件见各自说明。
 
 5.0 新增[补证计划、状态回放、联合复核](docs/V5CASE.md)、[行为基线](docs/V5MODELS.md)与[情报和告警](docs/V5OPS.md)。在演示案件中运行溯源后按 `Alt + W`，选择「补证计划」，调整先验并比较最少要补查哪几类材料。
 
@@ -18,7 +22,6 @@
 
 [运行与交接](docs/OPERATIONS.md)介绍快速解锁、双人审批、流式接入、冷备和大图索引。升级前请完整备份案件目录。桌面端可直接比较[13 种模型](docs/V4MODELS.md)。合成集得分不能表示真实事件检出率，真实数据上的可评分比例和压力测试结果见[实测记录](PROGRESS.md)。
 
-[5.0.0 安装包](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51886433193)提供 Apple Silicon、Windows x64 和 Linux x64 测试版，工作流保留 14 天。三端[独立试装](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51887926542)均通过。解压下载的 ZIP，核对[安装文件摘要](PROGRESS.md)。过期后可按[构建说明](docs/DESKTOP.md)重新生成。
 
 ## 调查工作流
 

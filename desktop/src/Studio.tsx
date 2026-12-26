@@ -18,12 +18,14 @@ import {Quality,Causal,Cloud,Agent} from './Insight'
 import {Search,Route,UsersRound,TimerReset,ChartNoAxesCombined,ListFilter,X} from 'lucide-react'
 import {EvidencePlan,TimeMachine,ReviewPanel} from './Reconstruction'
 import {Adaptive} from './Adaptive'
+import {Reliability} from './Reliability'
 import {Operations} from './Operations'
 
 export default function Studio(props:Tools) {
   const {t,refCase,trace}=props
   const groups=[
     {caption:t('综合研判','Analysis & triage'), tools:[
+      ['reliability',ShieldHalf,t('证据可靠性','Reliability'),Reliability],
       ['plan',Route,t('补证计划','Evidence plan'),EvidencePlan],
       ['machine',TimerReset,t('状态回放','State playback'),TimeMachine],
       ['adaptive',ChartNoAxesCombined,t('行为基线','Behaviour'),Adaptive],
@@ -105,7 +107,7 @@ export default function Studio(props:Tools) {
         {t('查询','Run')} <code>{trace.run_id.slice(0,10)}</code>
         <div className="flex"/><span className="badge">{props.masked?t('已遮盖','Masked'):t('本地显示','Local view')}</span>
       </div>
-      {tabs.map(([id,,,Panel])=>visited.includes(id)&&(!['approvals','proof','machine','operations'].includes(id)||tab===id)&&<div className="deskPane" key={id} hidden={id!==tab} role="region" aria-label={active[2]} tabIndex={-1}>
+      {tabs.map(([id,,,Panel])=>visited.includes(id)&&(!['approvals','proof','machine','operations','reliability'].includes(id)||tab===id)&&<div className="deskPane" key={id} hidden={id!==tab} role="region" aria-label={active[2]} tabIndex={-1}>
         <h2 aria-live="polite">{active[2]}</h2>
         <Panel {...props}/>
       </div>)}

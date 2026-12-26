@@ -112,9 +112,11 @@ def main():
         assert len(extended["models"])==7
         assert all(k in extended for k in ("adaptive","structural","online_sage"))
         requests=[("insight",dict(**current,section=section,masked=True,question="Check the report"))
-                  for section in ("plan","machine","panel")]
-        plan,machine,panel,ops=communicate(binary,home,requests+[("operations",dict(**current,masked=True))])
+                  for section in ("plan","machine","panel","reliability")]
+        plan,machine,panel,reliability,ops=communicate(binary,home,requests+[("operations",dict(**current,masked=True))])
         assert "plan" in plan and "machine" in machine and "panel" in panel and ops["observed"]==10
+        assert reliability["reliability"]["defined"] and ops["soc"]["groups"] >= 0
+        assert "retrieval" in panel["panel"] and "candidate_v6" in extended and "dynamic_v6" in extended
     print("PASS adaptive models, evidence plan, historical reconstruction, multi-role review and operations")
     print("PASS missing data, causal simulation, cited agent, resource history and extended graph models")
     print("PASS historical states, identities, hypotheses, evidence, local retrieval, notebook and lab")

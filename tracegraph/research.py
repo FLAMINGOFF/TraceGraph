@@ -181,6 +181,14 @@ def score(trace, params, cancelled=lambda: False, *, db=None):
             from . import adaptive, adaptive_structure
             result["adaptive"], result["online_sage"] = adaptive.summary(events, db)
             result["structural"] = adaptive_structure.summary(graph)
+            from . import g6route, g6dynamic
+            if cancelled():
+                raise ValueError("CANCELLED")
+            with _LOCK:
+                g6route.ready()
+                g6dynamic.ready()
+            result["candidate_v6"] = g6route.summary(graph)
+            result["dynamic_v6"] = g6dynamic.summary(graph)
         result["training"] = EXTENDED_TRAINING
         earlier = transition_scores(events, db)
         result["transition"] = dict(scored=len(earlier), abstained=len(events)-len(earlier),

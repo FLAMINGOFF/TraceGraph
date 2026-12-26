@@ -5,6 +5,8 @@ import json
 from pathlib import Path
 import re
 import uuid
+import time
+from . import soc
 from . import analytics_sigma, store
 from .service import digest, _atomic
 from .adapters import canonical
@@ -211,6 +213,13 @@ def review(root, case, sid, db, result, params, user, cancelled):
         require(not path.is_symlink() and (not path.exists() or path.stat().st_size<=4*1024**2))
         states=json.loads(path.read_bytes(),object_pairs_hook=store._strict_object) if path.exists() else {}
         require(isinstance(states,dict))
+        now=int(time.time())
+        changed=False
+        if not params.get("_readonly"):
+            for aid,alert in alerts.items():
+                if aid not in states:
+                    states[aid]=soc.new_item(alert["confidence"],now)
+                    changed=True
         if action!="review":
             aid=params.get("alert_id")
             require(isinstance(aid,str) and aid in alerts,"UNKNOWN_ALERT")
@@ -220,12 +229,12 @@ def review(root, case, sid, db, result, params, user, cancelled):
             if action=="assign" and initials=="open":
                 who=params.get("assignee")
                 require(isinstance(who,str) and re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,31}",who))
-                state=dict(status="assigned",assignee=who,assigned_by=principal)
+                state.update(status="assigned",assignee=who,assigned_by=principal,assigned=now)
             elif action=="approve" and initials=="assigned":
                 require(not user or user!=state["assigned_by"],"INDEPENDENT_APPROVAL_REQUIRED")
-                state.update(status="approved",approved_by=principal)
+                state.update(status="approved",approved_by=principal,approved=now)
             elif action=="close" and initials=="approved":
-                state.update(status="closed",closed_by=principal)
+                state.update(status="closed",closed_by=principal,closed=now)
             elif action=="ticket" and initials=="approved":
                 target=params.get("target")
                 require(target in ("jira","servicenow"))
@@ -236,9 +245,11 @@ def review(root, case, sid, db, result, params, user, cancelled):
                 raise ValueError("INVALID_TRANSITION")
             if action!="ticket":
                 states[aid]=state
-                payload=canonical(states)
-                require(len(payload.encode())<=4*1024**2,"OPERATION_LIMIT")
-                _atomic(path,payload)
+                changed=True
+        if changed:
+            payload=canonical(states)
+            require(len(payload.encode())<=4*1024**2,"OPERATION_LIMIT")
+            _atomic(path,payload)
         for aid,alert in alerts.items():
             if aid in states:
                 alert.update(status=states[aid]["status"],assignee="" if masked else states[aid]["assignee"])
@@ -247,7 +258,10 @@ def review(root, case, sid, db, result, params, user, cancelled):
     totals.update(a["status"] for a in order)
     out=dict(observed=len(events),indicators=len(indicators),expired=expired,conflicts=conflicts,
              totals=dict(totals),alerts=order)
+    out["soc"]=soc.summarize(order,states,now)
     if ticket is not None:
+        out["independent"]=bool(user and state.get("approved_by") and state.get("assigned_by")
+                                 and state["approved_by"]!=state["assigned_by"])
         out["ticket"]=ticket
     out["digest"]=digest([action,params.get("alert_id"),digest(raw),digest(states),out])
     return out

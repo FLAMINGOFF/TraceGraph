@@ -8,6 +8,9 @@ on:
       - 'deploy/**'
       - 'native/segments/**'
       - 'tracegraph/**'
+      - 'sdk/**'
+      - 'tools/verify_kind.py'
+      - 'tools/stream_replica.py'
       - 'tools/verify_enterprise.py'
       - 'tools/verify_segments.py'
       - 'tools/gpu/**'
@@ -33,6 +36,8 @@ jobs:
         run: |
           cargo test --release --locked --manifest-path native/segments/Cargo.toml
           cargo build --release --locked --manifest-path native/segments/Cargo.toml
+          cargo test --locked --manifest-path sdk/rust/Cargo.toml
+          python tools/stream_cluster_check.py
           python tools/verify_segments.py
           python tools/gpu/test_frontier.py -v
       - name: Exercise signed identities, temporary PostgreSQL and mTLS
@@ -44,15 +49,28 @@ jobs:
           "$pg/pg_ctl" -D "$data/db" -l "$data/server.log" -o "-c listen_addresses='' -k $data" -w start
           trap '"$pg/pg_ctl" -D "$data/db" -w stop' EXIT
           TG_TEST_DSN="host=$data dbname=postgres" python tools/verify_enterprise.py
+          "$pg/createdb" -h "$data" tgfresh
+          TG_TEST_DSN="host=$data dbname=tgfresh" python tools/verify_failover.py --disposable
           python tools/anchors/test_anchor.py -v
+          python tools/stream_replica.py --disposable --pg-bin "$pg"
       - name: Validate Compose, Helm and a minimal container
         run: |
           docker compose config --quiet
           helm lint deploy/chart
           helm template tracegraph deploy/chart > "$RUNNER_TEMP/manifest.yaml"
-          docker build -t tracegraph:5.0.0 -f deploy/Dockerfile .
-          docker run --rm --network none --read-only tracegraph:5.0.0 schema > "$RUNNER_TEMP/schema.json"
+          docker build -t tracegraph:6.0.0 -f deploy/Dockerfile .
+          docker run --rm --network none --read-only tracegraph:6.0.0 schema > "$RUNNER_TEMP/schema.json"
           python -c 'import sys,json; assert json.load(sys.stdin)["openapi"]=="3.1.0"' < "$RUNNER_TEMP/schema.json"
+      - name: Exercise two disposable Kubernetes workers
+        timeout-minutes: 12
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          if ! command -v kind >/dev/null; then
+            go install sigs.k8s.io/kind@v0.27.0
+            export PATH="$(go env GOPATH)/bin:$PATH"
+          fi
+          python tools/verify_kind.py --disposable --github-hosted
   swift:
     if: github.repository == 'FLAMINGOFF/TraceGraph' && !github.event.repository.private
     runs-on: macos-latest

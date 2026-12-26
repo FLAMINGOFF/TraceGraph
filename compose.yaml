@@ -1,6 +1,6 @@
 name: tracegraph
 x-common: &common
-  image: tracegraph:5.0.0
+  image: tracegraph:6.0.0
   build:
     context: .
     dockerfile: deploy/Dockerfile

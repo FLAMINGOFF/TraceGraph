@@ -151,7 +151,40 @@ fn article(path: &std::path::Path) -> Answer {
 }
 
 #[tauri::command]
-async fn dispatch(engine: State<'_, Arc<Engine>>, method: String, mut params: Value) -> Answer {
+async fn dispatch(
+    window: tauri::WebviewWindow,
+    engine: State<'_, Arc<Engine>>,
+    method: String,
+    mut params: Value,
+) -> Answer {
+    // The presentation window can only receive the numeric, redacted projection.
+    // The renderer in that window cannot invoke the case or file bridge.
+    if window.label() != "main" {
+        return Err("WINDOW_DENIED".into());
+    }
+    if method == "open_screen" || method == "close_screen" {
+        if let Some(screen) = window.get_webview_window("monitor") {
+            let result = if method == "open_screen" {
+                screen.set_focus()
+            } else {
+                screen.destroy()
+            };
+            result.map_err(|_| "SCREEN_UNAVAILABLE".to_string())?;
+        } else if method == "open_screen" {
+            tauri::WebviewWindowBuilder::new(
+                window.app_handle(),
+                "monitor",
+                tauri::WebviewUrl::App("index.html".into()),
+            )
+            .title("TraceGraph · Monitor")
+            .initialization_script("window.__TG_WALL__=true;")
+            .inner_size(1100., 700.)
+            .min_inner_size(700., 440.)
+            .build()
+            .map_err(|_| "SCREEN_UNAVAILABLE".to_string())?;
+        }
+        return Ok(json!({"ok":true}));
+    }
     if !params.is_object()
         || !matches!(
             method.as_str(),
@@ -326,6 +359,13 @@ fn main() {
             let root = app.path().app_data_dir()?.join("cases");
             app.manage(Arc::new(Engine::start(&root)?));
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                if let Some(screen) = window.get_webview_window("monitor") {
+                    let _ = screen.destroy();
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![dispatch])
         .run(tauri::generate_context!())

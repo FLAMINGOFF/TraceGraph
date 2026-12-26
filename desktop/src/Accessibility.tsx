@@ -24,6 +24,7 @@ export default function AccessibilityMenu({t,pause}:{t:Translate;pause:()=>void}
   const commands=[
     ['F6',t('在主视图的操作区之间移动，按住 Shift 反向移动','Cycle regions in the main view. Shift reverses the order')],
     ['/',t('聚焦时间线搜索框','Focus the timeline search')],
+    ['Alt + C',t('打开调查指挥中心','Open the command center')],
     ['Alt + W',t('打开调查工作台','Open the investigation workbench')],
     ['↑ ↓',t('工作台中移动菜单焦点，Enter 选择，→ 进入当前面板','Move between tools. Enter selects. Right focuses the current panel')],
     ['Alt + Enter',t('用焦点所在图节点重新查询','Start a trace at the focused graph node')],
@@ -42,9 +43,9 @@ export default function AccessibilityMenu({t,pause}:{t:Translate;pause:()=>void}
         const next=at<0?(e.shiftKey?zones.length-1:0):(at+(e.shiftKey?-1:1)+zones.length)%zones.length
         e.preventDefault()
         zones[next].focus?.focus()
-      }else if(e.altKey&&!e.ctrlKey&&!e.metaKey&&e.code==='KeyW'&&
+      }else if(e.altKey&&!e.ctrlKey&&!e.metaKey&&(e.code==='KeyW'||e.code==='KeyC')&&
         !(e.target instanceof HTMLElement&&e.target.closest('input,select,textarea,[contenteditable]'))){
-        const button=document.querySelector<HTMLButtonElement>('[data-action="studio"]:enabled')
+        const button=document.querySelector<HTMLButtonElement>(e.code==='KeyW'?'[data-action="studio"]:enabled':'[data-action="command"]:enabled')
         if(button){e.preventDefault();button.click()}
       }
     }

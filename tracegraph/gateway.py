@@ -47,7 +47,7 @@ def schema():
                       params=dict(type="object",additionalProperties=False,properties=fields)))}}
         paths["/v1/"+method]={"post":dict(operationId=method,requestBody=dict(required=True,content=content),
             responses={"200":{"description":"Bounded engine result"},"403":{"description":"Request unavailable"}})}
-    return dict(openapi="3.1.0",info=dict(title="TraceGraph local investigations",version="5.0.0"),
+    return dict(openapi="3.1.0",info=dict(title="TraceGraph local investigations",version="6.0.0"),
         components=dict(securitySchemes={"certificate":dict(type="mutualTLS")}),
         security=[dict(certificate=[])],paths=paths)
 
@@ -56,14 +56,26 @@ class Gateway(ThreadingHTTPServer):
     daemon_threads=True
     request_queue_size=32
 
-    def __init__(self,address,root,policy,context,*,db=None,providers=None,telemetry=None):
+    def __init__(self,address,root,policy,context,*,db=None,providers=None,telemetry=None,rpm=120):
         self.root,self.policy,self.ctx=Path(root),Path(policy),context
         self.db,self.providers,self.telemetry=db,providers or {},telemetry
         if self.providers:
             require(db and all(isinstance(cfg,dict) and cfg.get("provider") in {"oidc","saml"}
                                for cfg in self.providers.values()))
+        require(type(rpm) is int and 1<=rpm<=60000)
+        self.rpm,self.windows,self.mutex=rpm,{},threading.Lock()
         self.slots=threading.BoundedSemaphore(8)
         super().__init__(address,Handler)
+
+    def admit(self,tenant):
+        minute=int(time.monotonic()//60)
+        with self.mutex:
+            if self.windows.get(None)!=minute:
+                self.windows={None:minute}
+            if self.windows.get(tenant,0)>=self.rpm:
+                return False
+            self.windows[tenant]=self.windows.get(tenant,0)+1
+            return True
 
     def process_request(self,request,client_address):
         if not self.slots.acquire(blocking=False):
@@ -91,11 +103,15 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self,*args):
         pass
 
-    def reply(self,payload,code=200,kind="application/json"):
+    def reply(self,payload,code=200,kind="application/json",csp=None):
         data=payload if isinstance(payload,bytes) else net._encode(payload,net.REPLY)
         self.send_response(code)
         self.send_header("Content-Type",kind)
         self.send_header("Cache-Control","no-store")
+        self.send_header("X-Content-Type-Options","nosniff")
+        self.send_header("X-Frame-Options","DENY")
+        self.send_header("Referrer-Policy","no-referrer")
+        self.send_header("Content-Security-Policy",csp or "default-src 'none'; frame-ancestors 'none'")
         self.send_header("Content-Length",str(len(data)))
         self.send_header("Connection","close")
         self.end_headers()
@@ -109,7 +125,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         try:
-            self.identity()
+            pin,rule=self.identity()
+            if self.path=="/":
+                from .gateway_ui import page
+                body,csp=page()
+                return self.reply(body,kind="text/html; charset=utf-8",csp=csp)
+            if self.path=="/v1/session":
+                return self.reply(dict(tenant=rule["tenant"],user=rule["user"],case_id=rule["case_id"],
+                    methods=sorted(READS.intersection(rule["methods"])),rpm=self.server.rpm,
+                    broker=pin in self.server.providers,sso=pin in self.server.providers or "sso" in rule))
             if self.path=="/v1/openapi.json":
                 return self.reply(schema())
             if self.path=="/health":
@@ -128,6 +152,8 @@ class Handler(BaseHTTPRequestHandler):
             pin,rule=self.identity()
             require(self.headers.get_content_type()=="application/json" and
                     len(self.headers.get_all("Content-Length",[]))==1 and not self.headers.get("Transfer-Encoding"))
+            if not self.server.admit(rule["tenant"]):
+                return self.reply({"error":"QUOTA"},429)
             n=int(self.headers["Content-Length"])
             require(1<n<=65536)
             data=net._json(self.rfile.read(n))
@@ -167,12 +193,24 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class SDK:
-    def __init__(self,host,port,ca,cert,key,timeout=150):
+    def __init__(self,host,port,ca,cert,key,timeout=150,*,standby=None):
+        self.standby=standby
         self.host,self.port,self.timeout=host,port,timeout
         self.context=net.tls(ca,cert,key,server=False)
 
     def request(self,path,body=None):
-        with closing(HTTPSConnection(self.host,self.port,context=self.context,timeout=self.timeout)) as client:
+        try:
+            return self._request(self.host,self.port,path,body)
+        except ssl.SSLError:
+            raise
+        except (ConnectionError,TimeoutError):
+            if not self.standby or (body is not None and (
+                    path not in {"/v1/"+k for k in READS-{"trace"}} or "nonce" in body or "assertion" in body)):
+                raise
+            return self._request(*self.standby,path,body)
+
+    def _request(self,host,port,path,body):
+        with closing(HTTPSConnection(host,port,context=self.context,timeout=self.timeout)) as client:
             client.request("GET" if body is None else "POST",path,
                 body=None if body is None else net._encode(body,65536),headers={"Content-Type":"application/json"})
             res=client.getresponse()
@@ -230,6 +268,7 @@ def main():
     p.add_argument("--root",type=Path,default=Path("/cases"))
     p.add_argument("--host",default="127.0.0.1")
     p.add_argument("--port",default=8443,type=int)
+    p.add_argument("--tenant-rpm",default=120,type=int)
     args=p.parse_args()
     if args.mode=="schema":
         print(json.dumps(schema(),indent=2))
@@ -260,7 +299,7 @@ def main():
     telemetry=Telemetry(exporter)
     tls=net.tls(home/"ca.pem",home/"server.pem",home/"server.key",server=True)
     with Gateway((args.host,args.port),args.root,home/"policy.json",tls,db=db,providers=rules,
-                 telemetry=telemetry) as server:
+                 telemetry=telemetry,rpm=args.tenant_rpm) as server:
         server.serve_forever()
 
 

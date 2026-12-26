@@ -72,3 +72,6 @@ stream.sqlite
 *.tgz
 *.idx
 *.dsn
+
+/sdk/rust/target/
+.retention/

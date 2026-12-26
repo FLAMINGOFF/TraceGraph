@@ -8,11 +8,13 @@ type Plan = {
   checks:{id:string;name:string;detail:string;gain:number;conditions:number[];sensitivity:number[];covers:string[];refs:string[];start:number;end:number}[]
   hypotheses:{name:string;weight:number}[]
 }
-type Playback = {
+export type Playback = {
   summary:string;limited:boolean;at:number;compare_at:number;frames:{t:number;events:number;hosts:number}[]
   tracks:{id:string;kind:string;label:string;host:string;before:string;after:string;uncertain:boolean;changes:{t:number;status:string;event_id:string}[]}[]
 }
 type Board = {
+  retrieval?:{hits:{ref:string;rank:number;verified:boolean;direct:boolean}[]
+    limited:boolean;segments:{checkpoint:string;start:number;end:number;refs:string[];size:number}[];providers:{name:string;elapsed_ms:number;output_tokens:number|null;accepted:boolean}[]}
   summary:string;limited:boolean;agents:{role:string;name:string;detail:string;refs:string[];status:'ok'|'review'|'unknown'}[]
   report:string;audit:string;verified:number;review:{code:string;detail:string;refs:string[]}[];checks:{model:string;status:string;topic?:string|null}[]
 }
@@ -310,6 +312,22 @@ export function ReviewPanel(p:Tools){
     {data&&<div data-testid="panel-result">
       {stale&&<p className="warning" role="status">{t('输入已改动，下方保留上次结果。','Inputs changed. Previous results are shown.')}</p>}
       <div className="v5Overview"><ClipboardCheck/><p>{data.summary}</p><span className="badge">{t('原件已核','Verified')} {data.verified}</span></div>
+      {data.retrieval&&<details className="v6Details" data-testid="retrieval">
+        <summary>{t('本地检索','Local retrieval')} · {data.retrieval.hits.length} {t('项','hits')} · {data.retrieval.providers.length} {t('个模型','providers')}</summary>
+        <p>{t('权重表示查询相关度。点击记录可核对引文。','Weights rank relevance. Open a record to check a citation.')}</p>
+        {data.retrieval.limited&&<span className="warning">{t('检索范围受限','Partial retrieval')}</span>}
+        <div className="v6Shift">{data.retrieval.hits.map(hit=><button key={hit.ref} onClick={()=>p.inspect(hit.ref)}>
+          <b>{hit.rank.toFixed(3)}</b><span>{label(hit.ref)}
+            <small>{hit.direct?t('直接匹配','Direct match'):t('图上邻居','Graph neighbor')}</small>
+          </span>
+          <small>{hit.verified?t('原件已核','Verified'):t('待核','Review')}</small><ChevronRight/>
+        </button>)}</div>
+        {data.retrieval.segments.map((segment,i)=><details key={i}>
+          <summary>{t('时间段','Segment')} {i+1} · {segment.size} {t('条','records')} · {utc(segment.start)} → {utc(segment.end)}</summary>
+          <ReferenceList ids={segment.refs} {...{p,label}}/>
+        </details>)}
+        {data.retrieval.providers.map((provider,i)=><p key={i}>{masked?'#'+(i+1):provider.name} · {Math.round(provider.elapsed_ms)} ms · {provider.output_tokens??'—'} tokens · {provider.accepted?t('通过','Accepted'):t('未采用','Skipped')}</p>)}
+      </details>}
       <div className="v5Panel">
         <div className="v5Choices">
           {data.agents.map(agent=>{

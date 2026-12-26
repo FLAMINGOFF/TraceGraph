@@ -114,10 +114,7 @@ fn block(root: &Path, start: u32) -> PathBuf {
 fn page(root: PathBuf, start: u32, raw: Vec<u8>, edges: Vec<u8>) -> R<Part> {
     let folder = block(&root, start);
     let rows = (edges.len() / 8) as u32;
-    let links = edges
-        .chunks_exact(4)
-        .filter(|v| *v != NONE.to_le_bytes())
-        .count();
+    let links = frontier::count_links(&edges);
     let compressed = pack(&raw)?;
     save(&folder.join(format!("{start}.gz")), &compressed)?;
     save(&folder.join(format!("{start}.idx")), &edges)?;
@@ -132,7 +129,10 @@ fn page(root: PathBuf, start: u32, raw: Vec<u8>, edges: Vec<u8>) -> R<Part> {
     })
 }
 fn open(root: &Path) -> R<Index> {
-    let m: Index = serde_json::from_slice(&read(&root.join("manifest.json"), 128 << 20)?)?;
+    parse_manifest(&read(&root.join("manifest.json"), 128 << 20)?)
+}
+fn parse_manifest(raw: &[u8]) -> R<Index> {
+    let m: Index = serde_json::from_slice(raw)?;
     let mut count = 0u32;
     let mut links = 0u64;
     let mut bytes = 0u64;
@@ -314,10 +314,14 @@ fn get(root: &Path, m: &Index, id: u32, depth: u32, strict: bool) -> R<BTreeSet<
     }
     Ok(seen)
 }
+mod frontier;
 fn run() -> R<()> {
     let args: Vec<String> = env::args().collect();
     check(args.len() >= 3)?;
     let root = Path::new(&args[2]);
+    if matches!(args[1].as_str(), "plan" | "worker") {
+        return frontier::run(root, &args);
+    }
     let mut input = BufReader::new(io::stdin());
     match args[1].as_str() {
         "generate" if args.len() == 4 => {

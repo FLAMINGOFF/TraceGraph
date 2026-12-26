@@ -173,7 +173,7 @@ def cli(argv):
             cmd.add_argument("--target",choices=["jira","servicenow"])
             cmd.add_argument("--unmask",dest="masked",action="store_false")
         if name == "insight":
-            cmd.add_argument("--section", choices=["all","causal","coverage","agent","cloud","plan","machine","panel"], default="all")
+            cmd.add_argument("--section", choices=["all","causal","coverage","agent","cloud","plan","machine","panel","reliability"], default="all")
             cmd.add_argument("--samples",type=int)
             cmd.add_argument("--gap-us",type=int)
             cmd.add_argument("--question")

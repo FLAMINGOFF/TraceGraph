@@ -1,6 +1,7 @@
 import {useEffect,useState} from 'react'
 import {Archive,Check,ChevronRight,ClipboardList,FileCode2,Fingerprint,ListFilter,RefreshCw,ScanSearch,UserPlus} from 'lucide-react'
-import {ReferenceList,Status,Tools,labels,pinned,useRequest} from './Desk'
+import {utc} from './model'
+import {Metrics,ReferenceList,Status,Tools,labels,pinned,useRequest} from './Desk'
 
 const sources=['auto','stix','misp','opencti','sentinel','splunk','elastic','wazuh','sigma'] as const
 const sourceName={stix:'STIX',misp:'MISP',opencti:'OpenCTI',sentinel:'Sentinel',splunk:'Splunk',elastic:'Elastic',wazuh:'Wazuh',sigma:'Sigma'}
@@ -9,9 +10,11 @@ type Stage=typeof states[number]
 type Source=typeof sources[number]
 type Alert={
   id:string;title:string;source:Exclude<Source,'auto'>;confidence:number;techniques:string[]
-  event_ids:string[];status:Stage;assignee:string;count:number
+  event_ids:string[];status:Stage;assignee:string;count:number;overdue?:boolean;due?:number;case_ref?:string
 }
-type Queue={
+export type Queue={
+  soc?:{groups:number;overdue:number;mtta_s:number|null;mttr_s:number|null;techniques:string[];open:number;unassigned:number
+    acknowledged:number;resolved:number;matrix:Record<string,number>;cases:{id:string;alerts:string[]}[];handover:string[];limited:boolean}
   observed:number;indicators:number;expired:number;conflicts:number
   totals:Record<Stage,number>;alerts:Alert[];ticket?:object
 }
@@ -76,10 +79,29 @@ export function Operations(p:Tools){
     ['INVALID_TRANSITION',t('处理状态已变化，请刷新匹配项。','Status changed. Refresh matches.')],
     ['INDEPENDENT_APPROVAL_REQUIRED',t('请改由另一名管理员批准。','A different administrator must approve this alert.')],
   ]).get(req.error)
+  const duration=(value:number|null)=>value==null?'—':value<60?Math.round(value)+' s':Math.round(value/60)+' min'
+  const handover=(data?.soc?.handover??[]).flatMap(id=>data?.alerts.filter(a=>a.id===id)??[])
   const external=active&&['wazuh','sentinel','splunk','elastic'].includes(active.source)
   return <>
     <p className="muted">{t('将当前查询与内置规则或一份离线导出对照。相同告警只计一项，来源置信度和规则等级不代表事件真实性。',
       'Correlate this query with built-in rules or one offline export. Group identical alerts. Source confidence and rule severity do not verify a finding.')}</p>
+    {data?.soc&&<details className="v6Details" data-testid="soc">
+      <summary>SOC · {data.soc.open} {t('未结','open')} · {data.soc.unassigned} {t('未分配','unassigned')} · {data.soc.overdue} {t('超期','overdue')}</summary>
+      <Metrics values={[[t('分组','Groups'),data.soc.groups],['MTTA',duration(data.soc.mtta_s)],['MTTR',duration(data.soc.mttr_s)]]}/>
+      <p>{t('样本','Samples')} · MTTA {data.soc.acknowledged} · MTTR {data.soc.resolved}</p>
+      <div className="v4Suggestions">ATT&amp;CK {data.soc.techniques.map(tech=><span className="count" key={tech}>{tech} × {data.soc?.matrix[tech]}</span>)}</div>
+      {data.soc.limited&&<p className="warning">{t('部分告警引用已截断，关联组可能不完整。','Some references are truncated. Related groups may be incomplete.')}</p>}
+      <h3>{t('交接队列','Shift handover')} · {handover.length} / {data.soc.open}</h3>
+      <div className="v6Shift">{handover.map((a,i)=><button key={a.id} data-action="handover" disabled={req.pending||dirty}
+        aria-pressed={a.id===active?.id} onClick={()=>{clearSelection();select(a.id);limit('')}}>
+        <b>{i+1}</b>
+        <span>{masked?t('待复核项','Review item')+' · '+a.id.slice(0,8):a.title}
+          <small>{t('关联组','Group')} {1+(data.soc?.cases.findIndex(g=>g.id===a.case_ref)??-1)} · {stages[a.status]} · {a.confidence} / 100</small>
+        </span>
+        <small className={a.overdue?'warning':'muted'}>{a.due?utc(a.due*1e6).slice(0,19)+' UTC':'—'}</small>
+        <ChevronRight/>
+      </button>)}</div>
+    </details>}
     {!viewer&&<section className="v5Import">
       <div className="inline">
         <FileCode2 size={17}/>
@@ -146,6 +168,7 @@ export function Operations(p:Tools){
               <div className="flex"/>
               <code>{active.confidence} / 100</code>
             </div>
+            {active.overdue&&<span className="warning">{t('该告警已超期','Alert overdue')}</span>}
             <h4>{masked?t('待复核项','Review item'):active.title}</h4>
             <p className="muted"><Fingerprint size={13}/>　{active.id.slice(0,12)}　·　{sourceName[active.source]} {active.assignee&&!masked&&'　·　'+active.assignee}</p>
             {!!active.techniques.length&&<div className="v4Suggestions">{active.techniques.map(v=><span className="count" key={v}>{v}</span>)}</div>}

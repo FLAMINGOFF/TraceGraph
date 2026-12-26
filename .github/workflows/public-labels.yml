@@ -6,6 +6,8 @@ on:
     paths:
       - '.github/workflows/public-labels.yml'
       - 'tools/public_labels.py'
+      - 'tools/verify_public6.py'
+      - 'tools/sixlab/public.py'
       - 'tracegraph/model_v4.py'
       - 'tracegraph/graph_models.py'
       - 'tracegraph/research.py'
@@ -34,3 +36,22 @@ jobs:
           curl --fail --silent --show-error --proto '=https' --max-time 180 --retry 2 --max-filesize 60000000 -o "$RUNNER_TEMP/reference.zip" "$url"
           python tools/public_labels.py "$RUNNER_TEMP/reference.zip" | tee -a "$GITHUB_STEP_SUMMARY"
           rm "$RUNNER_TEMP/reference.zip"
+
+      - name: Compare anomaly baselines on pinned public slices
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          trap 'rm -rf -- "$work"' EXIT
+          python - "$work" <<'PY'
+          from tools.verify_public6 import SOURCES
+          import subprocess,sys
+          from pathlib import Path
+          for src in SOURCES:
+              url='https://raw.githubusercontent.com/'+src['repo']+'/'+src['revision']+'/'+src['path']
+              dest=Path(sys.argv[1])/Path(src['path']).name
+              subprocess.run(['curl','--fail','--silent','--show-error','--proto','=https',
+                              '--max-time','180','--retry','2','--max-filesize',str(src['size']),
+                              '-o',dest,url],check=True)
+          PY
+          python tools/verify_public6.py "$work"
+          python -m tools.sixlab.public "$work"
