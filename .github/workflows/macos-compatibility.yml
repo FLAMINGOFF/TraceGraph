@@ -1,0 +1,63 @@
+name: TraceGraph macOS compatibility
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/macos-compatibility.yml'
+      - 'verification/apple-silicon.json'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  verify:
+    if: github.repository == 'FLAMINGOFF/TraceGraph' && !github.event.repository.private
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            verification
+            tools
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check the selected package belongs to a successful main desktop build
+        id: source
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const pin = JSON.parse(require('fs').readFileSync('verification/apple-silicon.json', 'utf8'))
+            const {data: run} = await github.rest.actions.getWorkflowRun({...context.repo, run_id: pin.run})
+            if (run.head_repository?.full_name !== context.payload.repository.full_name ||
+                run.head_branch !== 'main' || run.event !== 'push' || run.conclusion !== 'success' ||
+                run.path !== '.github/workflows/desktop.yml' || run.head_sha !== pin.commit ||
+                !/^[0-9a-f]{64}$/.test(pin.sha256)) throw new Error('Unexpected source build')
+            core.info('Testing installer commit ' + run.head_sha + ' from run ' + run.id)
+            return run.id
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.source.outputs.result }}
+          name: TraceGraph-aarch64-apple-darwin-test
+          path: installer
+      - name: Verify the pinned DMG before mounting
+        run: |
+          python - <<'PY'
+          import hashlib, json, platform
+          from pathlib import Path
+          assert platform.machine() == 'arm64'
+          assert platform.mac_ver()[0].split('.')[0] == '15'
+          pin = json.loads(Path('verification/apple-silicon.json').read_bytes())
+          image, = Path('installer').glob('*.dmg')
+          with image.open('rb') as f:
+              assert hashlib.file_digest(f, 'sha256').hexdigest() == pin['sha256']
+          PY
+      - name: Install, launch twice and compare the saved query
+        env:
+          TG_RUNNER_TYPE: ${{ runner.environment }}
+        run: python tools/smoke_installer.py installer

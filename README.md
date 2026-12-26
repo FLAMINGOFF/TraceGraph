@@ -4,7 +4,7 @@
 
 ![TraceGraph 5.0 测试版，按信息增益比较补证方案](docs/figures/plan-v5.png)
 
-**5.0.0 桌面测试版** · [5.0 调查指南](docs/V5DESK.md) · [使用手册](docs/WORKBENCH.md) · [构建与验证](docs/DESKTOP.md) · [验收记录](PROGRESS.md) · [设计文档](docs/DESIGN.md) · [变更范围](TASKS.md)
+**5.0.0 桌面测试版** · [5.0 调查指南](docs/V5DESK.md) · [English guide](docs/V5-EN.md) · [使用手册](docs/WORKBENCH.md) · [构建与验证](docs/DESKTOP.md) · [验收记录](PROGRESS.md) · [设计文档](docs/DESIGN.md) · [变更范围](TASKS.md)
 
 面向受信任工作站上的个人与小组。支持中英文、深浅主题、二维图与三维主机图。测试安装包未使用发布者证书签名或 Apple 公证。首次使用建议先打开内置演示，使用真实数据前先阅读[加密与协作边界](docs/TEAM.md)。
 

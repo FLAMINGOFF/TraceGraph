@@ -73,3 +73,7 @@ python3 tools/verify_upgrade.py <引擎路径> --legacy <旧版源码根目录>
 - Windows 按 [Tauri 签名指引](https://v2.tauri.app/distribute/sign/windows/)准备证书存储和签名工具。配置 TRACEGRAPH_CERT_THUMBPRINT 和 TRACEGRAPH_TIMESTAMP_URL 指向受信任证书及 HTTPS 时间戳服务。使用 SignTool 验证生成的 NSIS 安装包与主程序。
 - Linux 通过 TRACEGRAPH_GPG_FINGERPRINT 指定 GnuPG 完整指纹，生成并验证 DEB 旁的独立签名。接收端另行确认公钥指纹。
 - 不要把证书、口令、密钥、签名服务配置或个人信息存入仓库。核对签名者和嵌入组件后再进行发行审批。报告签名不能代替应用签名。
+
+## Apple Silicon 兼容性复测
+
+默认的安装验收跟随最新 macOS 运行机。另一个独立任务在 macOS 15 的 ARM64 主机上检查指定安装包。只有手动启动或更新兼容性工作流、固定记录时才会运行。使用已经成功的同仓库 main 分支 desktop.yml 构建，保留构建号、完整提交和解压后 DMG 的 SHA-256 在 [apple-silicon.json](../verification/apple-silicon.json)。下载后先核对系统、架构和文件摘要，随后再挂载镜像、复制应用、连续启动两次并回放查询。旧构建产物到期后，应使用新的成功构建和已独立核对的文件摘要更新记录。
