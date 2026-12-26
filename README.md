@@ -14,6 +14,8 @@
 
 [运行与交接](docs/OPERATIONS.md)介绍快速解锁、双人审批、流式接入、冷备和大图索引。升级前请完整备份案件目录。桌面端可直接比较[13 种模型](docs/V4MODELS.md)。合成集得分不能表示真实事件检出率，真实数据上的可评分比例和压力测试结果见[实测记录](PROGRESS.md)。
 
+[4.0.0 安装包](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51881837701)提供 Apple Silicon、Windows x64 和 Linux x64 测试版，工作流保留 14 天。三端[独立试装](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51882806509)均通过。下载后解压 ZIP，核对[文件摘要](PROGRESS.md)。过期后可按构建说明重新生成。
+
 ## 调查工作流
 
 | 任务 | 操作与边界 |
@@ -80,4 +82,4 @@ python3 tools/verify_replay.py
 python3 -B tools/test_identity.py
 ```
 
-全套测试请先安装 `requirements.txt` 和 `numpy==2.3.5`。建议用独立环境构建安装包，避免把可选的索引实验依赖带入。桌面、冻结引擎及界面验证步骤见[构建说明](docs/DESKTOP.md)。只有合成数据随仓库分发。许可证见 [LICENSE](LICENSE)。
+完整运行含联合身份和索引在内的测试，请先安装 `requirements.txt`、`requirements-ops.txt` 和 `numpy==2.3.5`。建议用独立环境构建安装包，避免把可选的索引实验依赖带入。桌面、冻结引擎及界面验证步骤见[构建说明](docs/DESKTOP.md)。只有合成数据随仓库分发。许可证见 [LICENSE](LICENSE)。

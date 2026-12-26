@@ -24,6 +24,12 @@ python3 -m tracegraph.stream publish --spool /private/tg/q --case Stream --topic
 - Kafka 或 Redpanda 使用 `receive`，其他参数同上，另加 `--broker-config /private/broker.json --seconds 60`。JSON 必须提供 `bootstrap.servers`、`group.id`、`ssl.ca.location`，可以指定 `ssl.certificate.location` 与 `ssl.key.location`。只允许 TLS 和服务器身份验证。客户端手动订阅，先提交本地事务，再提交各分区偏移，异常时重新启动。一次运行有时限，长任务可由调度服务循环执行。按至少一次投递设计。需要本机私有卷，命令行发布示例为普通案件。不要把队列或发布路径指向源码、同步目录或不可信位置。
 - 解析器 SDK 只解释[声明式字段映射](CLOUD.md)，可调用 `tracegraph.stream.preview(spec,rows)` 或 `python3 -m tracegraph.stream preview --plugin /private/map.json < /private/sample.jsonl` 验证样本。生产入队时选 `--kind plugin --plugin /private/map.json`。不加载第三方可执行代码。
 
+### 流式输入实测
+
+用 `python3 tools/bench_stream.py --scratch /private/temp` 运行五轮独立测试，每轮生成一万条合成回放，分四个分区、每批 2,500 条，本机持久化后一次发布。测试还核对快照事件数，并重开队列重复提交首批，验证没有新增记录。Linux 本机入队速率中位数 16,867 条/秒，含快照的中位数 7,060 条/秒。计时不含合成数据生成、网络代理或验证，不能代表持续负载。
+
+加 `--spacing 1000 --runs 1` 使记录相隔一千秒，原始批次触及 1,044 个日期与主机桶组合，最初超出单次写入默认上限。现按至多 128 个不同分区拆分写入，复测整批发布成功。另用 1,025 个日期进行独立回归，通过 DuckDB 对账。
+
 ## 组织、访问和审批
 
 [协作手册](NETWORK.md)的 TLS 配置仍适用。策略 1 保留原行为。策略 2 将案件置于 `<root>/tenants/<tenant>/.protected`，在服务器上预先创建各租户的私有目录和成员，使用对应目录为案件根。下面的证书指纹和到期时间仅作格式示意，需换成实际登记值。
@@ -79,9 +85,3 @@ python3 tools/context_baseline.py --prior /private/24.json.gz --root /private/ca
 ```
 
 默认遇到时段重叠就拒绝计算。显式选择 `--trim-prior` 会在拟合前丢弃所有不早于测试集首条记录的参考行，并报告数量。保留部分仍须与测试集主机互斥。参考文件 899,926 条中剔除 32,202 条，余下 867,724 条中可学习 785,096 条。测试集 333,939 条中可计算 319,440 条，另外 14,499 条保留未知。覆盖率 95.66%，两组可评分上下文的 Jensen–Shannon 散度为 0.048591 比特。该实验度量稀有程度，无真实正负标签，不能据此估计检出率或误报率。
-
-### 流式输入实测
-
-用 `python3 tools/bench_stream.py --scratch /private/temp` 运行五轮独立测试，每轮生成一万条合成回放，分四个分区、每批 2,500 条，本机持久化后一次发布。测试还核对快照事件数，并重开队列重复提交首批，验证没有新增记录。Linux 本机入队速率中位数 16,867 条/秒，含快照的中位数 7,060 条/秒。计时不含合成数据生成、网络代理或验证，不能代表持续负载。
-
-加 `--spacing 1000 --runs 1` 使记录相隔一千秒，原始批次触及 1,044 个日期与主机桶组合，最初超出单次写入默认上限。现按至多 128 个不同分区拆分写入，复测整批发布成功。另用 1,025 个日期进行独立回归，通过 DuckDB 对账。

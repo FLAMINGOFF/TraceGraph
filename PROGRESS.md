@@ -12,17 +12,36 @@
 |---|---|---|
 | 固定合成集 F1 | 0.5991 | 1.0000。另取混合合法连续读写的压力集，旧版 0.3091，新版 0.2863。正常突发中 914 / 3,333 超过阈值 |
 | 约 20% 边缺失的固定合成集 F1 | 0.3878 | 0.8652。换生成方式后去边 F1 为 0.6677，详见[实验方法与消融](docs/V4MODELS.md) |
-| 真实数据评分覆盖 | 公开正例前 2,000 条中旧模型可评 539 条 | 另用无标签 OpTC 全部 333,939 条，分 167 页只计页内连接。旧模型覆盖 46,066 条，sage4 收窄到 6,977 条，同类活动稀有度可另评 329,360 条。几种分数不可互换 |
+| 真实数据评分覆盖 | 公开正例前 2,000 条中旧模型可评 539 条 | [同一公开样本](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51881837677)中，sage4 全部弃权，历史转移图可另排 1,987 条，同主体稀有度可评 2,000 条。没有确认负例，无法测量真实分类 F1 |
 | 保护案件单次解锁 | 9.293 秒 | 0.881 秒，同一 333,939 条案件。50 个不同编号片段的查询 P95 为 148.15 毫秒。详见[运行与交接](docs/OPERATIONS.md) |
 | 独立复核 | 100 对待复核 | 保留盲审、补充一致性度量与审批。尚未收到实际人工票，无法报告人工一致率 |
 
+### 两个独立检验
+
+- 公开正例只证明能否得分。另取 333,939 条未标注 OpTC 记录分 167 页运行，页间不连边。旧版图模型覆盖 46,066 条，新版 6,977 条，历史转移图可另评 191,433 条，同主体活动稀有度可评 329,360 条。对照[模型与评测](docs/V4MODELS.md)，各项分数不能替换或相加。另一组主机的参考日志剔除 32,202 条重叠记录后，独立时间基线覆盖 95.66%。
+- 持久流在跨 1,044 个分区的输入上曾因写入上限无法发布。修复后完整写入 10,000 条，另有 1,025 分区的回归测试。常规合成输入的五轮中位数为每秒 16,867 条入队，计入快照构建为每秒 7,060 条。未达到持续 50,000 条每秒，尚未在真实消息代理上测量。
+
 ### 可复现检查
 
-- Linux x86_64 和 Python 3.12，启用可选依赖及 NumPy。`python3 -m coverage run --branch --source=tracegraph -m unittest discover -s tests -v` 的 200 项全部通过，语句与分支综合覆盖率 83%。`python3 tools/verify_replay.py` 的 14 组回放与 `python3 -B tools/test_identity.py` 的 11 项身份检查通过。
+- Linux x86_64 和 Python 3.12，启用可选依赖及 NumPy。`python3 -m coverage run --branch --source=tracegraph -m unittest discover -s tests -v` 的 202 项全部通过，语句与分支综合覆盖率 83%。`python3 tools/verify_replay.py` 的 14 组回放与 `python3 -B tools/test_identity.py` 的 11 项身份检查通过。
 - `npm run build`、`cargo fmt --check`、`cargo test --locked` 的四项测试、Linux 引擎打包与 `tools/smoke_engine.py` 通过。浏览器联调用合成案件检查桌面界面，没有操作原生系统文件对话框。
 - `tools/verify_network.py`、`tools/verify_collaboration.py`、`tools/verify_operations.py` 通过。使用临时测试凭据，核对双向 TLS、身份限制、租户隔离、审批、冷备恢复、更新验签和可复现命令行打包。可选运维工具不随桌面后台自动启动。
 - 生成一亿个节点和五亿条边的合成拓扑，单向文件 900,000,032 字节。另在真实 OpTC 上对照 256 次 Rust 和 Python 查询，节点集、边数和截断标记一致。[测量方法和边界](docs/OPERATIONS.md)。
+- [GitHub 构建](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51881837701)三端通过。Linux 常规环境通过 201 项、跳过 1 项身份扩展，另在启用可选依赖后通过全部 9 项运维测试。macOS 与 Windows 常规环境均通过 198 项、跳过 3 项索引扩展与 1 项联合身份测试。三个系统均通过 14 组回放、11 项身份规则检查和打包引擎测试。
+- 实际下载 Linux 安装包后，从包中取出引擎，通过三进程协作、九种来源、备份与恢复、回放、3.0 案件与两份快照的升级检查。该引擎与本次构建的界面在 Chromium 下完成浏览器联调。另在禁用 site-packages 的 Python 3.12 环境，用命令行包打开演示，验证 10 个事件和 9 条关系，运行四种调查分析和七种扩展模型。
 - 当前阶段保留真实部署、独立人工标注和多设备实测任务。任何研究分数都不自动触发处置。
+
+### 三平台验收记录
+
+桌面程序和引擎来自 [收录 V4.0 的提交 3284176](https://github.com/FLAMINGOFF/TraceGraph/commit/3284176f243e5423752334f134d1a4c4f1a8c1f0)。以下三份安装文件来自[同一轮构建](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51881837701)。下载时核对了 GitHub Actions 外层 ZIP 的 SHA-256，再逐个对照[独立试装](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51882806509)中记录的包内文件摘要。
+
+| 安装文件 | 验证记录 | SHA-256 |
+|---|---|---|
+| TraceGraph_4.0.0_aarch64.dmg | [构建](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51881837701/job/160402745574) · [试装](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51882806509/job/160405906137) | `2ea32061fa40216a3aa72db9eb29d2e6c0d13134c1bfc96983590705052b9484` |
+| TraceGraph_4.0.0_x64-setup.exe | [构建](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51881837701/job/160402745223) · [试装](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51882806509/job/160405906280) | `0c6bf1c44889ce8098d9ab2cd71ad689e89b949570b274b5f78c7dd2b043b062` |
+| TraceGraph_4.0.0_amd64.deb | [构建](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51881837701/job/160402745419) · [试装](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51882806509/job/160405905912) | `bcdd52747c70490e306f9163319249157d4205d7fd3ac79ae9dfc6d9fa1f50e7` |
+
+三份原生测试包均在独立运行器上通过部署和两次启动。Linux 在临时目录解包，未更改系统软件包数据库。每次重放同一查询得到 10 个事件和 9 条边。运行环境未验证发布者签名或 Apple 公证。最后一次提交仅更新文档和验收记录。
 
 ## 3.0.0 桌面测试版
 
