@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from tracegraph import graph, research, store  # noqa: E402
 from tracegraph.graph_models import Graph
-from tracegraph.model_v4 import activity_scores  # noqa: E402
+from tracegraph.model_v4 import activity_scores, transition_scores  # noqa: E402
 from tracegraph.adapters import InvalidRow  # noqa: E402
 
 COMMIT = "64c9f9b2e1a15bf3c2789d89d93dc0724cb0d4fa"
@@ -102,6 +102,7 @@ def score(records, positive):
     current, cut = research.ready("sage4")
     predictions = research.percentages(current, g)
     n = sum(v > cut for v in predictions.values())
+    prior = set(transition_scores(rows))
     peer = activity_scores(rows)
     union = set(scores) | set(peer)
     return dict(training=research.TRAINING, threshold=threshold, sample=len(rows),
@@ -110,6 +111,10 @@ def score(records, positive):
                         positive_hit_rate=round(n/len(rows), 6) if positive else None,
                         outside_vocabulary=len(rows)-len(g.ids), isolated=len(g.ids)-len(g.active),
                         outside_training_context=len(g.active)-len(predictions)),
+                transition_context=dict(scored=len(prior), abstained=len(rows)-len(prior),
+                                        only_transition=len(prior-set(scores)), shared=len(prior&set(scores)),
+                                        v3_or_transition=len(prior|set(scores)),
+                                        v4_or_transition=len(prior|set(predictions))),
                 peer_context=dict(scored=len(peer), abstained=len(rows)-len(peer),
                                   only_peer=len(set(peer)-set(scores)), shared=len(set(scores)&set(peer)),
                                   v3_or_peer=len(union), neither=len(rows)-len(union),

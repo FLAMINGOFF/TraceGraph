@@ -165,6 +165,7 @@ def check(page, directory: Path, engine):
     expect(page.locator(".studio .detection")).to_have_count(7, timeout=60000)
     action("model-sage4")
     expect(page.get_by_test_id("abstentions")).to_be_visible()
+    action("transition-context")
     action("peer-context")
     preview("extended")
     action("studio-events")

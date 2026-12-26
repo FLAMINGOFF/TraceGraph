@@ -12,7 +12,7 @@ import unittest
 from tools import dataset_benchmark as datasets, research_lab, review_labels, public_labels
 from tracegraph import lab, research, service, store
 from tracegraph.graph_models import EXTENDED, Graph, OPS, fit
-from tracegraph.model_v4 import activity_scores
+from tracegraph.model_v4 import activity_scores, transition_scores
 
 
 def chain(ops):
@@ -104,6 +104,25 @@ class Models(unittest.TestCase):
         self.assertGreater(tests["drop-20pct-edges"]["f1"], .60)
         self.assertGreater(tests["random-20pct-edges"]["unscored_negative"], 0)
         self.assertEqual(report["threshold"], research.ready("sage4")[1])
+
+    def test_prequential_activity_never_fits_its_current_block(self):
+        rows = [dict(id=str(i), t=i, op="read", actor="a", host="h", kind="replay")
+                for i in range(5)]
+        rows[4].update(t=3, op="replace")
+        earlier = transition_scores(rows)
+        self.assertEqual(set(earlier), {"3", "4"})
+        self.assertEqual(earlier["3"]["history"], 2)
+        self.assertAlmostEqual(earlier["3"]["score"], 33.3333)
+        self.assertEqual(earlier["4"]["score"], 100)
+        self.assertEqual(earlier, transition_scores(list(reversed(rows))))
+        self.assertEqual(earlier["3"], transition_scores(rows[:4])["3"])
+        self.assertFalse(transition_scores([dict(row, t=1) for row in rows]))
+        self.assertFalse(transition_scores([dict(row, hi=20) for row in rows]))
+        self.assertFalse(transition_scores([dict(row, actor=row["id"]) for row in rows]))
+        self.assertFalse(transition_scores([dict(row, kind="cloudtrail") for row in rows]))
+        self.assertFalse(transition_scores([dict(row, t=400_000_000*row["t"]) for row in rows]))
+        rows[1]["op"] = "other"
+        self.assertFalse(transition_scores(rows))
 
     def test_peer_context_is_separate_and_scoped(self):
         raw = [dict(id=f"x{n}", hostname="lab", actorID="actor", object="REGISTRY",

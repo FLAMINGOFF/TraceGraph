@@ -241,7 +241,7 @@ function Scenario(props:Tools) {
 }
 
 type Model = {reasons?:{unknown:number;isolated:number;other:number};id:string;name:string;scored:number;abstained:number;threshold:number;flagged:number;ranked:{event_id:string;score:number;explanation?:string;delta?:number}[]}
-type Scores = {activity?:{scored:number;abstained:number;ranked:{event_id:string;peers:number;same:number;score:number}[]};training:string;truncated:boolean;events:number;models:Model[]}
+type Scores = {transition?:{scored:number;abstained:number;ranked:{event_id:string;history:number;matched:number;score:number}[]};activity?:{scored:number;abstained:number;ranked:{event_id:string;peers:number;same:number;score:number}[]};training:string;truncated:boolean;events:number;models:Model[]}
 function Models(props:Tools){
   const {refCase,t,trace,inspect}=props,label=labeler(props)
   const [data,show]=useState<Scores>(), [error,fail]=useState(''), [at,choose]=useState(0), [pending,wait]=useState(false)
@@ -264,6 +264,15 @@ function Models(props:Tools){
     {data&&<>
       <div className="bookends"><h3>{data.training} · {data.events} {t('条事件','events')}</h3>
         {data.truncated&&<span className="warning">{t('已截断','Truncated')}</span>}</div>
+      {data.transition&&<details className="v4Disclosure">
+        <summary data-action="transition-context">{t('历史动作转移图','Prior action transitions')} · {data.transition.scored} / {data.events}</summary>
+        <p className="muted">{t('先用同一主体更早的记录打分，再学习这一组动作。显示匹配权重、此前转移次数和新颖度。时间重叠的动作归为一组。无告警阈值。',
+          'Each group is scored before learning from it. Matching weight, prior transitions and novelty are shown. Overlapping times form one group. No alert threshold.')}</p>
+        {data.transition.ranked.map(r=><button className="lineItem" key={r.event_id} onClick={()=>inspect(r.event_id)}>
+          <span>{label(r.event_id)}</span><code>{r.matched} / {r.history}　{r.score.toFixed(2)}</code><ChevronRight/>
+        </button>)}
+        {!data.transition.scored&&<p className="muted">{t('至少需要同一前序状态的两次历史转移。','At least two earlier transitions from the same state are required.')}</p>}
+      </details>}
       {data.activity&&<details className="v4Disclosure">
         <summary data-action="peer-context">{t('同主体活动稀有度','Peer rarity')} · {data.activity.scored} / {data.events}</summary>
         <p className="muted">{t('单独统计同范围、主机和主体在五分钟内的邻近活动。每项显示同类次数、对照数和稀有度，未与图模型评分合并。',

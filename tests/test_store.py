@@ -37,6 +37,13 @@ class StoreTest(unittest.TestCase):
     def db(self, snapshot=None, case="Demo"):
         return self.enterContext(closing(store.open_snapshot(self.root, case, snapshot)))
 
+    @unittest.skipUnless(find_spec("pyarrow") and find_spec("duckdb"), "Parquet extras")
+    def test_over_one_thousand_sparse_partitions(self):
+        self.write(*(ecar(i, timestamp_ms=86400000*i) for i in range(1025)))
+        info = self.put(parquet=True)
+        self.assertEqual(len(info["artifacts"]), 1025)
+        self.assertEqual(store.scan_parquet(self.root, "Demo"), {"read": 1025})
+
     def test_quarantine_counts_and_locations(self):
         self.write(ecar(), ecar(), b"{bad}\n", b"\xff\n", b'{"id":1,"id":2}\n',
                    ecar(2, timestamp=2), ecar(3, timestamp="2023-11-14T22:13:20.003Z"),

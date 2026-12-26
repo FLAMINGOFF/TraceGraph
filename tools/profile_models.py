@@ -12,7 +12,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tracegraph import graph, research, store  # noqa: E402
 from tracegraph.graph_models import Graph, CATALOG as NAMES  # noqa: E402
-from tracegraph.model_v4 import activity_scores  # noqa: E402
+from tracegraph.model_v4 import activity_scores, transition_scores  # noqa: E402
 
 
 def profile(root, case, snapshot, *, size=2000, batches=1, family="all", start=-(2**63), end=2**63-1):
@@ -56,6 +56,8 @@ def profile(root, case, snapshot, *, size=2000, batches=1, family="all", start=-
             edges += len(g.edges)
             recognized += len(g.ids)
             connected += len(g.active)
+            prior = set(transition_scores(rows, db))
+            context["transition_scored"] += len(prior)
             local = set(activity_scores(rows, db))
             context["peer_scored"] += len(local)
             for name in selected:
@@ -65,6 +67,7 @@ def profile(root, case, snapshot, *, size=2000, batches=1, family="all", start=-
                 predictions = set(values)
                 eligible[name] += len(predictions)
                 if name in ("sage", "sage4"):
+                    context[name+"_or_transition"] += len(prior | predictions)
                     context[name+"_or_peer"] += len(local | predictions)
                     context[name+"_peer_only"] += len(local - predictions)
         limited = cursor.fetchone() is not None

@@ -360,13 +360,7 @@ def create(name, rng, corruption):
     return {"tgn": TimeMemory, "contrastive": Contrastive, "graphmae": GraphMAE}[name](rng)
 
 
-def activity_scores(events, db=None):
-    """Retrospective peer rarity in the same scope, host and actor, not a causal link.
-
-    This auxiliary statistic is separate from learned predictions. It handles eCAR
-    activity categories missing from the model vocabulary, without treating 'other'
-    as an operation. At least two different peer observations are required.
-    """
+def _actor_groups(events, db):
     import json
     from .observed import actor_key, batch_keys
     from .cloud import _usable
@@ -390,13 +384,75 @@ def activity_scores(events, db=None):
         if details.get("action") and details.get("object_type"):
             op = (details["action"], details["object_type"])
         elif op == "other":
-            continue
+            op = None
         if scope:
             groups[scope].append((row["t"], row["id"], row.get("lo", row["t"]),
                                   row.get("hi", row["t"]), op))
+    return groups
+
+
+def transition_scores(events, db=None):
+    """Prequential action transition graph. Fit only on strictly older intervals.
+
+    Each disjoint block supplies at most one unit of evidence. Its state is the
+    set of action categories, never an event ID. Preserve ambiguity within a block.
+    """
+    def blocks(records):
+        grouped = []
+        hi = None
+        for _, key, lo, end, op in sorted(records, key=lambda r: (r[2], r[3], r[1])):
+            if grouped and lo > hi:
+                yield start, hi, grouped
+                grouped = []
+            if not grouped:
+                start, hi = lo, end
+            hi = max(hi, end)
+            grouped.append((key, op))
+        if grouped:
+            yield start, hi, grouped
+
+    result = {}
+    for records in _actor_groups(events, db).values():
+        counts = defaultdict(Counter)
+        supports = Counter()
+        previous, earliest = None, None
+        for start, end, group in blocks(records):
+            if earliest is not None and end-earliest > 300_000_000:
+                previous = None
+                counts.clear()
+                supports.clear()
+            actions = Counter(op for _, op in group)
+            if None in actions or end-start > 300_000_000:
+                previous = None
+                continue
+            if previous is not None:
+                n = supports[previous]
+                outgoing = counts[previous]
+                if n >= 2:
+                    for key, action in group:
+                        # One escape unit for an unseen destination. The current
+                        # block never participates in its own denominator.
+                        mass = outgoing[action]
+                        result[key] = dict(event_id=key, history=n, matched=round(mass, 4),
+                                           score=round(100*(1-mass/(n+1)), 4))
+                supports[previous] += 1
+                for action, count in actions.items():
+                    outgoing[action] += count/len(group)
+            previous, earliest = frozenset(actions), start
+    return result
+
+
+def activity_scores(events, db=None):
+    """Retrospective peer rarity in the same scope, host and actor, not a causal link.
+
+    This auxiliary statistic is separate from learned predictions. It handles eCAR
+    activity categories missing from the model vocabulary, without treating 'other'
+    as an operation. At least two different peer observations are required.
+    """
+    groups = _actor_groups(events, db)
     result = {}
     for observations in groups.values():
-        observations.sort()
+        observations = sorted(item for item in observations if item[-1] is not None)
         for n, (t, key, lo, hi, op) in enumerate(observations):
             peers = same = 0
             # A symmetric comparison does not infer ordering within timestamp ties.

@@ -368,17 +368,28 @@ def _parquet(conn, folder):
     headers = [column[0] for column in cursor.description]
     schema = pa.schema([(k, pa.int64() if k in ("t", "lo", "hi", "pid") else pa.string())
                         for k in headers] + [("day", pa.string()), ("bucket", pa.string())])
+    def flush(rows, batch):
+        table = pa.Table.from_pylist(rows, schema=schema)
+        pq.write_to_dataset(table, root_path=str(folder / "events"), partition_cols=["day", "bucket"],
+                            compression="zstd", basename_template=f"part-{batch}-{{i}}.parquet")
+
+    # A single sparse input chunk can exceed Arrow's 1,024 partition limit.
+    # Bound writers per call and keep basenames unique across repeated buckets.
     batch = 0
     while chunk := cursor.fetchmany(BATCH):
-        rows = []
+        rows, partitions = [], set()
         for r in chunk:
             row = dict(zip(headers, r))
             row["day"] = (EPOCH + timedelta(microseconds=row["t"])).date().isoformat()
             row["bucket"] = _digest(row["host"].encode())[:1]
+            key = row["day"], row["bucket"]
+            if len(partitions) >= 128 and key not in partitions:
+                flush(rows, batch)
+                batch += 1
+                rows, partitions = [], set()
+            partitions.add(key)
             rows.append(row)
-        table = pa.Table.from_pylist(rows, schema=schema)
-        pq.write_to_dataset(table, root_path=str(folder / "events"), partition_cols=["day", "bucket"],
-                            compression="zstd", basename_template=f"part-{batch}-{{i}}.parquet")
+        flush(rows, batch)
         batch += 1
 
 

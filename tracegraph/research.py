@@ -176,8 +176,11 @@ def score(trace, params, cancelled=lambda: False, *, db=None):
                             ranked=_explain(model, graph, values, ranked[:limit])))
     result = dict(models=outputs, events=len(events), truncated=trace["truncated"], training=TRAINING)
     if name in EXTENDED or name == "extended":
-        from .model_v4 import activity_scores
+        from .model_v4 import activity_scores, transition_scores
         result["training"] = EXTENDED_TRAINING
+        earlier = transition_scores(events, db)
+        result["transition"] = dict(scored=len(earlier), abstained=len(events)-len(earlier),
+                                    ranked=sorted(earlier.values(), key=lambda x: (-x["score"], x["event_id"]))[:24])
         local = activity_scores(events, db)
         result["activity"] = dict(scored=len(local), abstained=len(events)-len(local),
                                   ranked=sorted(local.values(), key=lambda x: (-x["score"], x["event_id"]))[:24])
