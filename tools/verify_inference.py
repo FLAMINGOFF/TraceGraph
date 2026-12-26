@@ -15,7 +15,42 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tracegraph import assistant, service
 
 
-def endpoint(engine, grammar, chat=False):
+# Paired synthetic questions, written before evaluation. Only the question
+# string is sent to each model. The reference label is used after inference.
+QUESTIONS = (
+    ("timeline", "Arrange the events from earliest to latest.", "请按发生的先后顺序整理时间线。"),
+    ("identity", "Which accounts logged in?", "哪些账户有登录记录？"),
+    ("file", "Which documents were overwritten?", "哪些文件被覆盖了？"),
+    ("network", "Which machines exchanged traffic?", "哪些主机有网络通信？"),
+    ("process", "List the parent and child processes.", "列出父子进程的关系。"),
+    ("gap", "Which evidence is still missing?", "还缺少哪些证据？"),
+    ("review", "Which alerts should an analyst review?", "哪些告警需要复核？"),
+    ("cause", "Trace this change to its upstream inputs.", "追溯这条观测的上游输入。"),
+    ("impact", "What downstream changes were observed?", "这条观测之后有哪些下游影响？"),
+)
+
+
+def questions(pins):
+    from tracegraph.insight_agent import _advice, _plan
+    from collections import Counter
+    totals=[Counter() for _ in range(1+len(pins))]
+    rows=[]
+    for expected,en,zh in QUESTIONS:
+        for language,question in (("en",en),("zh",zh)):
+            checks,_=_advice(question,True,_plan(question)[0],lambda:False,[])
+            predictions=[item.get("topic") for item in checks]
+            if len(predictions)!=len(totals):
+                raise ValueError("Missing provider")
+            for count,topic in zip(totals,predictions):
+                count["matched" if topic==expected else "missing" if topic is None else "different"]+=1
+            rows.append(dict(language=language,expected=expected,predictions=predictions))
+    print(json.dumps(dict(providers=["rules"]+[x["sha256"] for x in pins],
+                          totals=totals,trials=rows),indent=2))
+    if any(t["missing"] for t in totals):
+        raise SystemExit("Incomplete inference")
+
+
+def endpoint(engine, grammar, chat=False, blind=False):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass
@@ -26,9 +61,13 @@ def endpoint(engine, grammar, chat=False):
                 return self.send_error(400)
             request = json.loads(self.rfile.read(size))
             system, user = request["messages"]
-            data = json.loads(user["content"])
-            if set(data) != {"relationships", "candidates", "unresolved", "events", "topic"}:
-                return self.send_error(400)
+            if blind:
+                if user["content"] not in {q for _,a,b in QUESTIONS for q in (a,b)}:
+                    return self.send_error(400)
+            else:
+                data = json.loads(user["content"])
+                if set(data) != {"relationships", "candidates", "unresolved", "events", "topic"}:
+                    return self.send_error(400)
             prompt = (system["content"] + '\nKeep the input topic. Example: {"topic":"file","events":3}\n'
                       '{"topic":"file","priority":"chronological"}\n' + user["content"] + "\n")
             if chat:
@@ -47,7 +86,7 @@ def endpoint(engine, grammar, chat=False):
     return Handler
 
 
-def run(weights,chat):
+def run(weights,chat,blind=False):
     import llama_cpp
     schema = {"type":"object", "properties":{
         "topic":{"type":"string","enum":list(assistant.EXAMPLES)},
@@ -65,7 +104,7 @@ def run(weights,chat):
             stack.callback(engine.close)
             pins.append(dict(sha256=pin, load_ms=round((time.monotonic()-start)*1000,1)))
             grammar = llama_cpp.LlamaGrammar.from_json_schema(json.dumps(schema), verbose=False)
-            server = stack.enter_context(HTTPServer(("127.0.0.1", 0), endpoint(engine, grammar, chat)))
+            server = stack.enter_context(HTTPServer(("127.0.0.1", 0), endpoint(engine, grammar, chat, blind)))
             Thread(target=server.serve_forever, daemon=True).start()
             stack.callback(server.shutdown)
             alias = ("deepseek","openai","glm")[i]
@@ -73,6 +112,8 @@ def run(weights,chat):
             specs.append(alias+f":offline-{i}")
         env.update(TRACEGRAPH_AGENT_TIMEOUT="180",TRACEGRAPH_AGENT_MODELS=",".join(specs),TRACEGRAPH_AGENT_BYTES="8192")
         stack.enter_context(patch.dict(os.environ, env))
+        if blind:
+            return questions(pins)
         info = service.dispatch(home,"demo",{})
         base = dict(case_id=info["case_id"])
         trace = service.dispatch(home,"trace",dict(base,seed=info["seed"],max_hops=7))
@@ -94,7 +135,8 @@ if __name__=="__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--weight", nargs=2, action="append", metavar=("GGUF","SHA256"), required=True)
     parser.add_argument("--chat", action="store_true")
+    parser.add_argument("--questions", action="store_true", help="classify 18 fixed questions without hints")
     args = parser.parse_args()
     if len(args.weight)>3:
         parser.error("use up to three weights")
-    run(args.weight,args.chat)
+    run(args.weight,args.chat or args.questions,args.questions)

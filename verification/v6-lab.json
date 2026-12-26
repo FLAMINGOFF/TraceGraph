@@ -1551,5 +1551,215 @@
         "spool_pending_at_end": 0
       }
     ]
+  },
+  "synthetic_segments": {
+    "generate": {
+      "added": 100000000,
+      "elapsed_s": 194.427048689,
+      "events_per_s": 514331,
+      "links": 149995904,
+      "manifest": "f672672d4405baece37488375cf747dfaefa6f24fd816ef1fede162ad9b7a21f",
+      "parts": 12208,
+      "raw_bytes": 10221224014,
+      "rows": 100000000,
+      "synthetic": true
+    },
+    "file_bytes": 2626163913,
+    "verification_s": 211.99,
+    "checked": {
+      "links": 149995904,
+      "verified": 100000000
+    },
+    "queries": {
+      "elapsed_ms": 646,
+      "p95_us": 19600,
+      "queries": 2000,
+      "workers": 100
+    }
+  },
+  "question_routing": {
+    "providers": [
+      "rules",
+      "1741e5b2d062b07acf048bf0d2c514dadf2a48f94e2b4aa0cfe069af3838ee2f",
+      "2fa3f013dcdd7b99f9b237717fa0b12d75bbb89984cc1274be1471a465bac9c2"
+    ],
+    "totals": [
+      {
+        "matched": 16,
+        "different": 2
+      },
+      {
+        "different": 12,
+        "matched": 6
+      },
+      {
+        "different": 10,
+        "matched": 8
+      }
+    ],
+    "trials": [
+      {
+        "language": "en",
+        "expected": "timeline",
+        "predictions": [
+          "timeline",
+          "review",
+          "review"
+        ]
+      },
+      {
+        "language": "zh",
+        "expected": "timeline",
+        "predictions": [
+          "timeline",
+          "timeline",
+          "review"
+        ]
+      },
+      {
+        "language": "en",
+        "expected": "identity",
+        "predictions": [
+          "process",
+          "identity",
+          "review"
+        ]
+      },
+      {
+        "language": "zh",
+        "expected": "identity",
+        "predictions": [
+          "identity",
+          "identity",
+          "identity"
+        ]
+      },
+      {
+        "language": "en",
+        "expected": "file",
+        "predictions": [
+          "file",
+          "identity",
+          "file"
+        ]
+      },
+      {
+        "language": "zh",
+        "expected": "file",
+        "predictions": [
+          "file",
+          "file",
+          "file"
+        ]
+      },
+      {
+        "language": "en",
+        "expected": "network",
+        "predictions": [
+          "process",
+          "file",
+          "file"
+        ]
+      },
+      {
+        "language": "zh",
+        "expected": "network",
+        "predictions": [
+          "network",
+          "file",
+          "network"
+        ]
+      },
+      {
+        "language": "en",
+        "expected": "process",
+        "predictions": [
+          "process",
+          "process",
+          "process"
+        ]
+      },
+      {
+        "language": "zh",
+        "expected": "process",
+        "predictions": [
+          "process",
+          "identity",
+          "process"
+        ]
+      },
+      {
+        "language": "en",
+        "expected": "gap",
+        "predictions": [
+          "gap",
+          "identity",
+          "review"
+        ]
+      },
+      {
+        "language": "zh",
+        "expected": "gap",
+        "predictions": [
+          "gap",
+          "gap",
+          "review"
+        ]
+      },
+      {
+        "language": "en",
+        "expected": "review",
+        "predictions": [
+          "review",
+          "file",
+          "review"
+        ]
+      },
+      {
+        "language": "zh",
+        "expected": "review",
+        "predictions": [
+          "review",
+          "identity",
+          "review"
+        ]
+      },
+      {
+        "language": "en",
+        "expected": "cause",
+        "predictions": [
+          "cause",
+          "identity",
+          "review"
+        ]
+      },
+      {
+        "language": "zh",
+        "expected": "cause",
+        "predictions": [
+          "cause",
+          "identity",
+          "review"
+        ]
+      },
+      {
+        "language": "en",
+        "expected": "impact",
+        "predictions": [
+          "impact",
+          "identity",
+          "file"
+        ]
+      },
+      {
+        "language": "zh",
+        "expected": "impact",
+        "predictions": [
+          "impact",
+          "identity",
+          "review"
+        ]
+      }
+    ]
   }
 }
