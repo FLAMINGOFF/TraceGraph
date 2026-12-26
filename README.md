@@ -6,6 +6,8 @@
 
 **1.0.0 桌面验收版 · 无发布者签名或公证** · [使用手册](docs/WORKBENCH.md) · [桌面构建与验证](docs/DESKTOP.md) · [实测进度](PROGRESS.md) · [原始设计](docs/DESIGN.md) · [查询基准](docs/BENCHMARK.md) · [故障实验](docs/EVALUATION.md)
 
+[1.0.0 构建产物](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51865827496)提供 Apple Silicon、Windows x64 和 Linux x64 三种测试包，按工作流设置保留 14 天。[独立启动验证](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51866667597)通过。安装文件摘要见[验收记录](PROGRESS.md)。过期后可按构建说明在本地生成。
+
 ## 调查工作流
 
 | 任务 | 如何使用 |

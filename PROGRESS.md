@@ -10,6 +10,28 @@
 - 实际测量 [百万条合成日志](docs/BENCHMARK.md)和[独立压缩拓扑](docs/ADJACENCY.md)。两者的工作负载不同。未验证千万、亿级原始日志全量导入和完整界面延迟。
 - 发布者签名及 Apple 公证所需身份未提供。原生断网、无开发环境、低磁盘空间、卸载、实机 Ollama 和人工真值验证仍待完成。
 
+### 1.0.0 安装包和验证范围
+
+以下安装文件均来自 [d564514](https://github.com/FLAMINGOFF/TraceGraph/commit/d56451420c4ccb09e82c37fa1f5a183983445e3d) 的[同一次构建](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51865827496)。三个平台各运行 77 项 Python 测试，其中 74 项通过、3 项可选索引测试因打包环境未装 NumPy 而跳过。Linux 另在 NumPy 环境通过 4 项索引测试。三端各通过 14 组固定回放、11 项身份规则检查和打包引擎测试。
+
+[独立启动验证](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51866667597)使用新建的 GitHub 托管运行器。每个平台两次打开原生窗口，都要产生新的查询文件，两次的查询编号、快照和结果摘要相同。安装目录内的引擎再次重放，返回 10 个事件、9 条边且未截断。下载时比对了 Actions 归档 SHA-256，下表后的摘要对应解包后的文件，逐项与试装日志一致。
+
+| 目标平台 | 构建 | 独立测试 |
+|---|---|---|
+| macOS Apple Silicon | [DMG](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51865827496/job/160351214866) | [挂载、复制、弹出、两次启动及重放](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51866667597/job/160353911753) |
+| Windows x64 | [NSIS](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51865827496/job/160351214946) | [安装、两次启动及重放](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51866667597/job/160353911831) |
+| Ubuntu 24.04 x64 | [DEB](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51865827496/job/160351214662) | [解包、虚拟显示下两次启动及重放](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51866667597/job/160353911492) |
+
+```text
+52c879aeb09fe865374244d8db5a0d5c334f20a4b956f8a745de5310626469a9  TraceGraph_1.0.0_aarch64.dmg
+950fd53ae4a77244bcf48e6d002cefc3bd330296ce583ca254eb09c87c7566ff  TraceGraph_1.0.0_x64-setup.exe
+c0006fbc763abacd848d1173b698dff57123b8b8968b8516e679ec2082a2ce5a  TraceGraph_1.0.0_amd64.deb
+```
+
+Linux 下载件还通过了[混合来源与升级测试](docs/DESKTOP.md#旧案和混合来源复核)、打包引擎独立测试和三种宽度的 Chromium 交互测试。验证了同一案件内 9 类新增来源的证据、列存、报告校验和及加密还原。旧版合成案件经校时产生新快照后，两版快照一同打包还原，旧查询仍能复现。使用旧版程序时请先备份，测试未覆盖所有历史案件和第三方日志变体。
+
+以上是无发布者签名的验收包。Linux 流程未执行系统级安装。运行器可联网且含开发工具。未发布带签名的正式发行版，未完成 Apple 公证。不同构建可能产生不同摘要。
+
 ## 0.1.0 历史记录
 
 版本 0.1.0。已实现本地研究预览版。原始范围见 [TASKS.md](TASKS.md)。以下只记录已执行的检查。未打勾的验收项保留待测。
