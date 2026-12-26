@@ -35,6 +35,22 @@
 - Rust 桌面测试 4 项通过，分段库 2 项通过。Rust 客户端测试和 TypeScript 严格类型检查通过。Linux 本机测试构建通过浏览器与打包引擎联测，以及 5.0 旧案件、九类来源、备份恢复与重放检查。网页控制台通过 Chromium 测试中继访问真实 mTLS，验证了检索、清空和手机宽度。
 - 临时身份断言、FIDO2 软件凭据、双租户、三引擎并发写入 30 条笔记、撤权及备份副本损坏后的恢复均已验证。取证转换使用合成输入。没有对外发送工单、上传证据、代填人工复核或使用生产签名证书。
 
+### 6.0 三平台验收记录
+
+[构建代码](https://github.com/FLAMINGOFF/TraceGraph/commit/4cd03da1520143f695a08ed8b2bfeda3aae2ca3f) · [三端安装包](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51895680299) · [独立试装](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51896738679)
+
+三个系统分别由干净的运行环境安装同一构建任务的产物，连续启动两次，核对保存的查询与 10 个事件、9 条关系的演示结果。下面的 SHA-256 对应解压后的单个文件。下载归档也已核对 GitHub 提供的摘要。测试包没有发布者签名或 Apple 公证。
+
+| 平台及试装记录 | 安装文件 | SHA-256 |
+|---|---|---|
+| [Apple Silicon](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51896738679/job/160450556617) | TraceGraph_6.0.0_aarch64.dmg | `420895054ec64cf59c2e65a981691a20ad5d98a9a154f10794c42cf5ee3f996f` |
+| [Windows x64](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51896738679/job/160450556750) | TraceGraph_6.0.0_x64-setup.exe | `a043d1080462631a7ad448d25be4eea3f5b2d4bc68383fec9367b7dbe763ca22` |
+| [Linux x64](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51896738679/job/160450556858) | TraceGraph_6.0.0_amd64.deb | `461986f5571b6e6ba759aa9103eba17d65adaf2f9277c33d813864db1876a36c` |
+
+- 修复后的各端均发现 305 项测试，未出现失败。Linux 主回归跳过 1 项可选依赖测试，覆盖率 83%，另装运维依赖后 9 项运维测试通过。macOS 跳过 4 项，Windows 跳过 5 项，涉及可选压缩图、身份依赖及操作系统文件权限。完整依赖下的本地 Linux 回归无跳过项。
+- 使用从 GitHub 下载的 Linux 包提取引擎。分别用 [0.1](https://github.com/FLAMINGOFF/TraceGraph/commit/ee237503ac8e548dddede728853c6bb644bbad44)、[1.0](https://github.com/FLAMINGOFF/TraceGraph/commit/54f797291430b9967b7ecec0616f7cf85893ca18)、[2.0](https://github.com/FLAMINGOFF/TraceGraph/commit/929f45cd23a453ecbbb99cd161fe06624ce4e6d6)、[3.0](https://github.com/FLAMINGOFF/TraceGraph/commit/77ee2b0e30270fe31ef1dd9f195a01b981e1a282)、[4.0](https://github.com/FLAMINGOFF/TraceGraph/commit/4bcffa4ee5ae35ba40e0c6c78afcd6acd4153c75)、[5.0](https://github.com/FLAMINGOFF/TraceGraph/commit/a46632b7eda39aefa9f7a890e8298ce97eedfe79) 创建旧案，逐一通过原查询、时间修正、双快照、归档恢复与回放检查。九来源合成导入、三引擎协作及 Chromium 联调均通过。
+- 安装包对应的应用代码为上述构建提交。后续变更仅涉及离线验证脚本、摘要和文档。工作流产物保留 14 天。同一 DMG 的[额外 macOS 15 兼容性检查](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51896942608)按固定构建编号、提交和摘要执行。
+
 ## 5.0.0 桌面测试版
 
 [版本范围](TASKS.md) · [五个新视图](docs/V5DESK.md) · [评测设计](docs/V5MODELS.md) · [性能复现](docs/SCALE.md) · [可选服务](docs/V5OPS.md)
