@@ -4,12 +4,34 @@
 
 1.1 至 2.0 合并开发。保留旧版查询、案件和合成演示。版本范围见[任务表](TASKS.md)。
 
-- Linux x86_64、Python 3.12，依赖见 `requirements-build.txt`，测试另装 NumPy 2.3.5 和 coverage 7.10.7。125 项测试全部通过。运行 `python3 -m coverage run --branch --source=tracegraph -m unittest discover -s tests -v` 和 `python3 -m coverage report`，语句与分支合计覆盖率 85%。14 组固定回放、11 项身份检查全部通过。禁用 site-packages 运行标准库回放和独立 CLI 演示通过。
+- Linux x86_64、Python 3.12，依赖见 `requirements-build.txt`，测试另装 NumPy 2.3.5 和 coverage 7.10.7。125 项测试全部通过。运行 `python3 -m coverage run --branch --source=tracegraph -m unittest discover -s tests -v` 和 `python3 -m coverage report`，语句与分支合计覆盖率 85%。GitHub Linux 作业的 coverage.xml 中语句覆盖率为 87.52%（4,025 / 4,599），分支覆盖率为 77.62%（1,509 / 1,944）。14 组固定回放、11 项身份检查全部通过。禁用 site-packages 运行标准库回放和独立 CLI 演示通过。
 - 故障测试覆盖磁盘空间错误注入、子进程在提交前退出、初次转换取消、成员撤销、签名包改动、文件轮转和监测重试。未测试物理断电、存储介质损坏和所有文件系统的崩溃持久性。
 - 生产前端与真实 Python 引擎通过 Chromium 工作流。浏览器模拟原生对话框和桥接，覆盖 3D 回放、加密与权限、时间线、反事实、文件跟随、模型、签名、插件和问答。打包引擎通过 IPC 自检。Rust 测试 2 项通过。
 - [两份公开 OpTC 分片](docs/FIELD.md)共导入 1,233,865 条，两个独立案件均通过来源核验、列存对账和重复查询检查。200 条抽样原文全部一致。没有真实逐事件人工标签。模型准确性依据见[合成留出实验](docs/MODELS.md)。
 - [一亿行六列合成数据](docs/STREAMING.md)已实际写入并复核时间窗口结果。未实测一亿条原始日志全量解析与建图。助手使用内置检索与模拟模型输出测试，尚未联测真实 Ollama 权重。
 - 团队版在本地案件库中按身份切换。未提供远程协作服务器。三维回放存储镜头与事件序号。加密案件运行时需要临时明文空间，正式数据请先阅读[操作边界](docs/TEAM.md)。未使用发布者证书或 Apple 公证。
+
+### 三平台验收记录
+
+桌面程序和引擎来自 [收录 V2.0 的提交 3052d32](https://github.com/FLAMINGOFF/TraceGraph/commit/3052d32728ef81eb03d6f28726b8d5c9bd093c94)。以下三份安装文件来自[同一轮构建](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51870813526)。下载时核对了 GitHub Actions 外层 ZIP 的 SHA-256，再逐个对照[独立试装](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51872045898)中记录的包内文件摘要。
+
+| 安装文件 | 验证记录 | SHA-256 |
+|---|---|---|
+| TraceGraph_2.0.0_aarch64.dmg | [构建](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51870813526/job/160367331428) · [试装](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51872045898/job/160376859478) | `add53da770580afa373b49c7dfdae0f706a53ad75915de309e53809e24038cff` |
+| TraceGraph_2.0.0_x64-setup.exe | [构建](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51870813526/job/160367331637) · [试装](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51872045898/job/160376861177) | `646c31a46119addd38b18640f02d8e089a9c033806f0be8528bcb095faf6cc54` |
+| TraceGraph_2.0.0_amd64.deb | [构建](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51870813526/job/160367331825) · [试装](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51872045898/job/160376860700) | `0a773222c1c6ad9a2f240ce1689c8c1b68f2d13f333908eac06f6c6cbabc036c` |
+
+三个平台的打包引擎、14 组固定回放和 11 项身份检查均通过。Linux 含 NumPy 的环境通过 125 项 Python 测试。Windows 和 macOS 各通过 122 项，另 3 项压缩索引测试因未安装 NumPy 跳过。Linux 还在隔离的 NumPy 环境中单独通过 4 项索引测试。
+
+试装使用新建的 GitHub 托管运行器。首次运行时 macOS 作业排队 15 分钟后被取消，单独重试时使用原 DMG 并通过。各端首次及再次启动原生程序后均生成查询记录，重放得到 10 个事件、9 条关系且未截断，查询编号、快照编号和摘要一致。Linux 使用虚拟显示。未测试个人实机的离线安装、卸载或系统发布者信任。安装包没有正式的发布者签名和 Apple 公证。
+
+### 兼容性及多人协作
+
+使用 [0.1.0](https://github.com/FLAMINGOFF/TraceGraph/tree/ee237503ac8e548dddede728853c6bb644bbad44) 及 [1.0.0](https://github.com/FLAMINGOFF/TraceGraph/tree/54f797291430b9967b7ecec0616f7cf85893ca18) 创建合成案件及演示查询。在本地构建和 GitHub 构建的两份 Linux DEB 中各提取独立引擎，分别运行[升级复核](docs/DESKTOP.md)。九种来源、旧查询回放、时间调整后的快照差异、加密归档恢复、两版历史与列存校验全部通过。两份引擎也各自与生产前端完成 Chromium 测试，原生选择器和窗口桥接由测试适配器提供。
+
+源码和两份 Linux 引擎均运行了[三进程协作检查](docs/TEAM.md#验证多个进程同时协作)。三个活动成员同时写入的 30 条笔记全部保存，撤销其中一名分析员后，该进程下一次请求被拒绝。保留的分析员追加第 31 条笔记，审计计数和完整性验证通过。约 624 MiB 案件的实际加密开销见[迁移单次测试](docs/FIELD.md#加密迁移单次测试)。
+
+使用 `python3 tools/build_cli.py` 另行生成便携 CLI。逐个比对压缩包内 Python 源码和仓库文件，再从空工作目录禁用第三方包运行演示、原查询及重放、问答、六模型、反事实排序，均通过。可选的 PyNaCl、列存和文档依赖需另行安装。
 
 ## 1.0.0 桌面验收版
 

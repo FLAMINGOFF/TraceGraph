@@ -8,6 +8,8 @@
 
 面向受信任工作站上的个人与小组。支持中英文、深浅主题、二维图与三维主机图。测试安装包未使用发布者证书签名或 Apple 公证。首次使用建议先打开内置演示，使用真实数据前先阅读[加密与协作边界](docs/TEAM.md)。
 
+[2.0.0 安装包](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51870813526)提供 Apple Silicon、Windows x64 和 Linux x64 测试版，工作流保留 14 天。三端[独立试装](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51872045898)均通过。下载后解压 ZIP，核对[文件摘要](PROGRESS.md)。过期后可按构建说明重新生成。
+
 ## 调查工作流
 
 | 任务 | 操作与边界 |

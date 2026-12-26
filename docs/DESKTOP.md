@@ -67,7 +67,7 @@ python3 tools/verify_upgrade.py <引擎路径> --legacy <旧版源码根目录>
 
 ## 单独进行发布者签名
 
-默认构建及 Actions 只生成测试包。签名由已配置的可信本地发行机执行，需自行具有相应证书或密钥使用权。按上文构建并测试引擎、安装前端依赖，移走旧的同类安装包后，在仓库根目录运行 `python tools/distribute.py --sign`。工具不上传发行版本。缺少配置、验证失败或产物不唯一时退出。只有无凭据时拒绝执行的路径在本次验收中实测。
+默认构建及 Actions 只生成测试包。签名由已配置的可信本地发行机执行，需自行具有相应证书或密钥使用权。按上文构建并测试引擎、安装前端依赖，移走旧的同类安装包后，在仓库根目录运行 `python tools/distribute.py --sign`。工具不上传发行版本。缺少配置、验证失败或产物不唯一时退出。已验证三平台在缺少相应配置时拒绝执行。本次 Linux 环境不允许 GnuPG 代理创建本地套接字，未能使用临时测试密钥联测签名。未在真实发行身份下执行任一平台的签名。
 
 - macOS 按 [Tauri 签名指引](https://v2.tauri.app/distribute/sign/macos/)配置钥匙串和 APPLE_SIGNING_IDENTITY。使用 APPLE_ID、APPLE_PASSWORD、APPLE_TEAM_ID 或 APPLE_API_KEY、APPLE_API_KEY_PATH、APPLE_API_ISSUER 供公证使用。构建后校验应用签名、公证票据和系统评估。公证需要向 Apple 提交软件。另行在干净设备验证 DMG。
 - Windows 按 [Tauri 签名指引](https://v2.tauri.app/distribute/sign/windows/)准备证书存储和签名工具。配置 TRACEGRAPH_CERT_THUMBPRINT 和 TRACEGRAPH_TIMESTAMP_URL 指向受信任证书及 HTTPS 时间戳服务。使用 SignTool 验证生成的 NSIS 安装包与主程序。
