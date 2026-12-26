@@ -10,6 +10,8 @@
 
 3.0 增加[分页加密搜索](docs/V3.md)、[历史状态、身份图和竞争假设](docs/HISTORY.md)、证据中心、调查回放、知识问答、跨案聚类、工作流笔记和隐私检查。可按需单独配置[多客户端协作](docs/NETWORK.md)。[研究实验室](docs/RESEARCH.md)提供模型曲线、独立复核与误报分析。
 
+[3.0.0 安装包](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51876824966)提供 Apple Silicon、Windows x64 和 Linux x64 测试版，工作流保留 14 天。三端[独立试装](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51877834177)均通过。下载后解压 ZIP，核对[文件摘要](PROGRESS.md)。过期后可按构建说明重新生成。
+
 ## 调查工作流
 
 | 任务 | 操作与边界 |

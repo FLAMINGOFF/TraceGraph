@@ -85,7 +85,7 @@ def dashboard(folders, output):
     lines = ['<!doctype html><html lang="en"><meta charset="utf-8">',
              '<meta name="viewport" content="width=device-width,initial-scale=1">',
              '<title>TraceGraph · Research</title><style>',
-             'body{background:#0c1723;color:#f3f8fa;font:15px system-ui;padding:3vw}',
+             'body{background:#0c1723;color:#f3f8fa;font:16px Arial,"DejaVu Sans",sans-serif;padding:3vw}',
              'table{border-collapse:collapse;width:100%}td,th{text-align:right;padding:.8em;',
              'border-bottom:1px solid #263849;font-variant-numeric:tabular-nums}',
              'th{color:#76e6cb}td:first-child,th:first-child{text-align:left}',

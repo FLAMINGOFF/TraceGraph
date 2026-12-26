@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; connect-src 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TraceGraph · 独立复核</title>
+<style>
+:root{color-scheme:dark;--bg:#09111b;--panel:#111d2b;--line:#2a3949;--ink:#edf4f9;--dim:#a6b8ce;--accent:#61dec7}
+*{box-sizing:border-box}body{margin:0 auto;padding:28px 24px 52px;max-width:1130px;background:var(--bg);color:var(--ink);font:16px/1.6 "PingFang SC","Microsoft YaHei","Noto Sans CJK SC",Arial,sans-serif}
+header,.bar,nav{display:flex;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap}
+header{border-bottom:1px solid var(--line);padding-bottom:17px}strong,h1,h2{letter-spacing:-.02em;margin:0}
+strong{font-size:20px}strong b,small,.status{color:var(--accent)}small{font-size:13px}h1{font-size:26px}h2{font-size:17px}
+p{color:var(--dim);margin:6px 0 16px}section,.panel{background:var(--panel);padding:22px;border:1px solid var(--line);border-radius:14px;margin:18px 0}
+input,button,textarea,.pick{font:inherit;color:inherit;background:var(--bg);border:1px solid #405366;border-radius:8px;padding:9px 14px}
+button,.pick{cursor:pointer;font-weight:600}button:disabled{opacity:.42;cursor:default}
+button:not(:disabled):hover,.pick:hover{border-color:var(--accent)}button:focus-visible,input:focus-visible,textarea:focus-visible,.pick:focus-within{outline:2px solid var(--accent)}
+button[aria-pressed=true],.primary,.pick{background:var(--accent);color:#062323;border-color:transparent}
+.pick input{width:1px;height:1px;position:absolute;opacity:0;padding:0}
+progress{width:100%;accent-color:var(--accent);height:8px}textarea{width:100%;resize:vertical;display:block;margin:6px 0}
+#reviewer{width:180px;margin-left:10px}.scroll{overflow:auto}
+table{width:100%;border-collapse:collapse;text-align:left;font:14px "DejaVu Sans Mono","Noto Sans CJK SC",monospace;white-space:nowrap}
+th,td{padding:13px 10px;border-bottom:1px solid var(--line)}th{color:var(--dim);font-weight:500}tr.focus{background:#103831;color:#8ef8e0}
+#choices,nav div{display:flex;gap:9px;flex-wrap:wrap}#choices{margin:12px 0 18px}
+#message{font-size:14px;color:#ffd399;min-height:1em;margin-top:10px}
+#count{font-variant-numeric:tabular-nums}#welcome{padding:6vh min(6vw,56px);max-width:750px;margin:12vh auto 0}
+@media(max-width:640px){body{padding:18px 12px}section,.panel{padding:14px}#welcome{margin-top:5vh}button{padding:9px 11px}h1{font-size:22px}}
+</style>
+<header><strong><b>◈</b> TraceGraph</strong><small>独立复核　/　仅在本机处理</small></header>
+<div id="message" role="status"></div>
+<section id="welcome">
+<small>BLIND REVIEW　/　01</small>
+<h1>打开你的复核表</h1>
+<p>选择分配给你的 review.json 或自己导出的草稿。请独立判断，避免查看其他复核人的表单。观察不足时可以选择「无法判断」。</p>
+<label class="pick">选择 JSON 文件<input id="file" type="file" accept=".json,application/json"></label>
+<p style="margin-top:24px;margin-bottom:0">页面不使用网络或浏览器存储。关闭前请先导出草稿。文件中仍有相对时间与关系信息，请保存在受控设备。</p>
+</section>
+<main hidden id="workspace">
+<div class="bar"><label>复核人代号<input id="reviewer" maxlength="64" placeholder="如 Analyst-A" autocomplete="off"></label>
+<button id="draft">导出草稿</button></div>
+<section>
+<div class="bar"><h1 id="counter"></h1><span class="status" id="count"></span></div>
+<progress id="meter" aria-label="完成进度"></progress>
+<p id="scope"></p>
+<div class="scroll">
+<table><thead><tr><th>关系</th><th>相对时间 µs</th><th>时间区间宽度 µs</th><th>操作</th><th>主机代号</th><th>主体代号</th><th>对象代号</th></tr></thead><tbody id="rows"></tbody></table>
+</div>
+</section>
+<section>
+<h2>你对目标事件的判断</h2>
+<div id="choices" role="group" aria-label="判断"><button data-vote="normal">正常</button><button data-vote="anomaly">异常</button><button data-vote="unknown">无法判断</button></div>
+<label for="reason">判断依据</label>
+<textarea rows="3" id="reason" maxlength="300" placeholder="说明依据或缺失的上下文。请勿输入真实姓名、账号或其他敏感信息。"></textarea>
+<div class="bar"><small id="length"></small><button id="clear">清空这一条</button></div>
+</section>
+<nav><div><button id="prev">上一条</button><button id="next">下一条</button>
+<button id="pending">下一条未完成</button></div><button class="primary" id="finish">导出完成表</button></nav>
+<p>草稿可以再次打开。每条都需选择判断并写明理由。将完成表交给指定保管人，不与另一位复核人交换。</p>
+</main>
+<script>
+"use strict"
+const el=id=>document.getElementById(id)
+const votes=[...document.querySelectorAll("[data-vote]")]
+const choices=votes.map(v=>v.dataset.vote)
+const names={before:"上游",target:"目标",after:"下游"}
+let data=null,index=0,dirty=false
+function valid(r){
+  return choices.includes(r.vote)&&typeof r.reason==="string"&&r.reason.trim().length>0&&r.reason.length<=300
+}
+function render(){
+  const item=data.items[index],obs=item.evidence.observations
+  el("counter").textContent="记录 "+(index+1)+" / "+data.items.length
+  el("scope").textContent=obs.length===1?"这条记录没有可见的直接邻居。单条观察不足时请保留未知。":
+    "关系仅表示图中的直接相邻观测。上游和下游是图方向，不保证先后，也不证明因果。"+(item.evidence.limited?" 邻居已截断。":"")
+  el("rows").replaceChildren()
+  for(const row of obs){
+    const tr=document.createElement("tr")
+    if(row.position==="target")tr.className="focus"
+    for(const value of [names[row.position],row.delta_us,row.uncertainty_us,row.op,row.host,row.actor,row.obj]){
+      const cell=document.createElement("td")
+      cell.textContent=value??"—"
+      tr.append(cell)
+    }
+    el("rows").append(tr)
+  }
+  el("reason").value=item.reason
+  el("prev").disabled=index===0
+  el("next").disabled=index+1===data.items.length
+  update()
+}
+function update(){
+  const n=data.items.filter(valid).length
+  el("count").textContent="已完成 "+n+" / "+data.items.length
+  el("meter").value=n/data.items.length
+  el("length").textContent=data.items[index].reason.length+" / 300"
+  el("pending").disabled=n===data.items.length
+  for(const b of votes)b.setAttribute("aria-pressed",String(b.dataset.vote===data.items[index].vote))
+}
+function change(){
+  dirty=true
+  el("message").textContent="更改仅保存在当前页面，请及时导出草稿。"
+  update()
+}
+function pending(){
+  for(let i=1;i<=data.items.length;i++){
+    const j=(index+i)%data.items.length
+    if(!valid(data.items[j])){index=j;render();return}
+  }
+}
+function download(final){
+  if(final&&!/^[A-Za-z0-9_-]{1,64}$/.test(data.reviewer)){
+    el("message").textContent="请填写 1 至 64 位代号，可用英文字母、数字、下划线和短横线。"
+    el("reviewer").focus()
+    return
+  }
+  if(final&&!data.items.every(valid)){
+    pending()
+    el("message").textContent="还有记录未完成，已定位到缺少判断或依据的一条。"
+    el("reason").focus()
+    return
+  }
+  const a=document.createElement("a")
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}))
+  a.download=final?"review-complete.json":"review-draft.json"
+  a.click()
+  setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+  dirty=false
+  el("message").textContent="已请求下载。关闭前请确认文件已保存。"
+}
+el("file").onchange=async e=>{
+  const f=e.target.files[0]
+  if(!f)return
+  try{
+    if(f.size>24*1024*1024)throw Error()
+    const x=JSON.parse(await f.text())
+    if(x.version!=="tracegraph.blind/1"||typeof x.reviewer!=="string"||!Array.isArray(x.items)||
+       !x.items.length||x.items.length>500||!x.items.every(r=>
+       /^[a-f0-9]{32}$/.test(r.token)&&typeof r.reason==="string"&&r.reason.length<=300&&
+       (r.vote===null||choices.includes(r.vote))&&Array.isArray(r.evidence.observations)&&
+       r.evidence.observations.length>0&&r.evidence.observations.length<=17&&
+       r.evidence.observations.every(o=>Object.hasOwn(names,o.position)&&
+         [o.delta_us,o.uncertainty_us].every(Number.isSafeInteger)&&
+         [o.op,o.host,o.actor,o.obj].every(t=>t===null||typeof t==="string"&&t.length<128))))throw Error()
+    data=x
+    el("reviewer").value=data.reviewer
+    index=Math.max(0,data.items.findIndex(r=>!valid(r)))
+    el("message").textContent=""
+    render()
+    el("welcome").hidden=true
+    el("workspace").hidden=false
+  }catch{el("message").textContent="无法读取。请选择本人的有效复核表或草稿。"}
+  e.target.value=""
+}
+el("reviewer").oninput=e=>{data.reviewer=e.target.value.trim();change()}
+el("reason").oninput=e=>{data.items[index].reason=e.target.value;change()}
+for(const b of votes)b.onclick=()=>{data.items[index].vote=b.dataset.vote;change()}
+el("clear").onclick=()=>{data.items[index].vote=null;data.items[index].reason="";change();render()}
+el("prev").onclick=()=>{if(index>0)index--;render()}
+el("next").onclick=()=>{if(index+1<data.items.length)index++;render()}
+el("pending").onclick=pending
+el("draft").onclick=()=>download(false)
+el("finish").onclick=()=>download(true)
+window.addEventListener("beforeunload",e=>{if(dirty){e.preventDefault();e.returnValue=""}})
+</script>
+</html>

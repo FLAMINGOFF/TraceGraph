@@ -9,6 +9,22 @@
 - 在 333,939 条真实记录上，解锁后第一次取一条耗时 13.24 毫秒，不同编号片段 50 次 P95 为 334.55 毫秒。保护成本 33.60 秒，解锁 9.29 秒。[实测方法与局限](docs/V3.md)。
 - GraphSAGE 固定合成集 F1 从 0.5153 提升至 0.5991，召回率从 95% 降至 83.13%。新增 160 图确认集 F1 从 0.5121 提升至 0.6022。100 对独立评审任务已准备，人工票数为 0。[评估方法](docs/RESEARCH.md)。
 - `python3 tools/verify_collaboration.py` 和 `python3 tools/verify_network.py` 在 Linux 通过。同机双客户端验证双向 TLS、笔记、权限和撤权。桌面 Chromium 流程使用真实 Python 引擎，文件选择框由测试桥代替。模型调用只验证模拟响应和本地回退。尚无跨设备、真实模型载入或发布签名验证。
+- 用同一份 25 日原始分片在新目录按默认列式配置重建，快照编号一致。核验来源和索引后，用种子 9216 重建抽样，A、B 两份各 100 个代号与证据摘要相符。未填写任何真实样本。独立浏览器测试用合成表完成导出、草稿恢复和检验，六种模型的看板成功渲染。浏览器复核表是独立工具，不包含在原生安装包中。
+- [外部正例任务](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51876825062/job/160386601865)解析 313,018 条唯一正例，前 2,000 条中提示 539 条、未评分 1,461 条。没有确认负例，不报告真实 F1。
+- [三平台构建](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51876824966)均通过。Linux 完整运行 160 项测试，覆盖率 84%，另用独立环境运行 4 项图索引测试。macOS 和 Windows 均通过 157 项，各跳过 3 项需要可选 NumPy 的索引构建测试。各平台的 14 组固定回放、11 项身份测试及冻结引擎测试通过。
+- 解包 GitHub 生成的 Linux DEB，对同一二进制运行三进程协作与 Chromium 桌面测试。分别将 `tools/verify_upgrade.py` 的 `--legacy` 指向 [0.1](https://github.com/FLAMINGOFF/TraceGraph/tree/ee237503ac8e548dddede728853c6bb644bbad44)、[1.0](https://github.com/FLAMINGOFF/TraceGraph/tree/54f797291430b9967b7ecec0616f7cf85893ca18) 和 [2.0](https://github.com/FLAMINGOFF/TraceGraph/tree/929f45cd23a453ecbbb99cd161fe06624ce4e6d6) 的源码。九种来源、证据、报告、备份还原、列存对账、查询回放、旧案校时和双快照恢复均通过。
+
+### 三平台验收记录
+
+桌面程序和引擎来自 [收录 V3.0 的提交 804f977](https://github.com/FLAMINGOFF/TraceGraph/commit/804f977bbe531274e03b9f306418bba647e32047)。以下三份安装文件来自[同一轮构建](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51876824966)。下载时核对了 GitHub Actions 外层 ZIP 的 SHA-256，再逐个对照[独立试装](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51877834177)中记录的包内文件摘要。
+
+| 安装文件 | 验证记录 | SHA-256 |
+|---|---|---|
+| TraceGraph_3.0.0_aarch64.dmg | [构建](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51876824966/job/160386602174) · [试装](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51877834177/job/160389909016) | `f6e4bd8b585c2febc2779aea479fc98904f4369f29b83762c7209d2e81c60de1` |
+| TraceGraph_3.0.0_x64-setup.exe | [构建](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51876824966/job/160386602289) · [试装](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51877834177/job/160389908578) | `15b7a39c068e7c9e8004a2b3206729f3ba4308914848cab04240283313688343` |
+| TraceGraph_3.0.0_amd64.deb | [构建](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51876824966/job/160386601814) · [试装](https://github.com/FLAMINGOFF/TraceGraph/actions/runs/51877834177/job/160389908939) | `403a9ac401735f194ba77152043e20342578fbd0cb22f3d45c5ea45a2d0fc1a4` |
+
+三份原生安装文件均在新环境完成安装和两次启动。每次重放同一查询得到 10 个事件和 9 条边。运行环境未验证发布者签名或 Apple 公证。此后的复核页、独立看板样式和文档改动未修改桌面端和引擎。
 
 ## 2.0.0 桌面测试版
 
