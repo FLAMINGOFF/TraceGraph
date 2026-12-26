@@ -12,7 +12,7 @@ import tempfile
 from . import cases, demo, graph, store, vault, locker
 from .adapters import canonical
 
-WORKBENCH = ("center", "consult", "journal", "clusters", "insight", "operations")
+WORKBENCH = ("v7", "board", "post", "center", "consult", "journal", "clusters", "insight", "operations")
 SCOPE = ("history", "identities", "hypotheses")
 WITH_RUN = ("rerun", "export", "analyze", "compare", "ask", "models", "counterfactual", "sign", *WORKBENCH)
 QUERY_KEYS = ("seed", "start", "end", "direction", "strict", "max_hops", "max_events", "max_edges")
@@ -103,9 +103,11 @@ def dispatch(root, method, params, cancelled=lambda: False):
         from .proof import verify
         return verify(params["path"], params.get("fingerprint"), params.get("originals", ()))
     case = demo.CASE if method == "demo" else params.get("case_id")
-    other = params.get("other_case_id") if method in ("compare", "clusters") else None
+    paired = method in ("compare", "clusters") or (
+        method == "v7" and params.get("section") == "memory" and params.get("action") == "match")
+    other = params.get("other_case_id") if paired else None
     store._case(root, case)
-    if method in ("compare", "clusters"):
+    if paired:
         store._case(root, other)
         if case.casefold() == other.casefold():
             raise ValueError("SAME_CASE")
@@ -143,6 +145,17 @@ def dispatch(root, method, params, cancelled=lambda: False):
                 temp, state, actor = stack.enter_context(locker.opened(root, name, params, action, cancelled))
                 if "page_result" in actor:
                     return actor["page_result"]
+                if method == "post" and params.get("kind") == "handoff":
+                    who = params.get("assignee")
+                    if (not isinstance(who, str) or who == actor["user"] or
+                            state["users"].get(who, {}).get("role") not in ("analyst", "admin")):
+                        raise ValueError("INVALID_USER")
+                if method == "board" and actor["role"] == "viewer":
+                    params = dict(params, masked=True)
+                if method == "v7" and actor["role"] == "viewer":
+                    if params.get("section") != "time" or params.get("action") not in ("frame", "compare"):
+                        raise ValueError("PERMISSION_DENIED")
+                    params = dict(params, masked=True)
                 roots[name] = temp
                 if name == case:
                     owner, role = actor["user"], actor["role"]
@@ -199,6 +212,8 @@ def _run_action(root, identity_root, other_root, user, method, params, cancelled
                             "exclude_sources", "custom", "bins", "limit") if k in params})
         elif method in ("insight","operations"):
             detail = result["digest"]
+        elif method in ("v7", "post"):
+            detail = digest(result)
         elif method == "knowledge":
             detail = result["id"]
         elif method == "journal":
@@ -318,6 +333,18 @@ def _dispatch(root, method, params, cancelled, identity_root, other_root, user):
                 raise ValueError("SNAPSHOT_CHANGED")
             if method in WORKBENCH:
                 from . import desk, consult
+                if method in ("post", "board"):
+                    from .workspace7 import board
+                    return board(root, case, sid, result, params, user, method == "post")
+                if method == "v7":
+                    if params.get("section") in ("time", "lab"):
+                        if params["section"] == "lab":
+                            from . import lab7 as extension
+                        else:
+                            from . import time7 as extension
+                        return extension.handle(root, case, sid, query, params, user, cancelled)
+                    from .workspace7 import run
+                    return run(root, case, sid, other_root, db, result, query, params, user, cancelled)
                 if method == "insight":
                     from . import insight
                     return insight.analyze(root, case, sid, db, result, query, params, cancelled)

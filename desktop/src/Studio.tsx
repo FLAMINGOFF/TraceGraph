@@ -21,9 +21,21 @@ import {Adaptive} from './Adaptive'
 import {Reliability} from './Reliability'
 import {Operations} from './Operations'
 
+import {Council,Correlate,Memory7,Board,Training} from './Workspace7'
+import {Lab7} from './Lab7'
+import {GraduationCap,Library,MessagesSquare as Discussion,Workflow} from 'lucide-react'
+
 export default function Studio(props:Tools) {
   const {t,refCase,trace}=props
   const groups=[
+    {caption:t('调查与演练 · 7.0','Investigation · 7.0'), tools:[
+      ['council',UsersRound,t('调查会议','Review council'),Council],
+      ['fusion',Workflow,t('身份与取证','Forensic links'),Correlate],
+      ['memory',Library,t('案件记忆库','Case memory'),Memory7],
+      ['board',Discussion,t('评论与交接','Case board'),Board],
+      ['engineering',FlaskConical,t('规则与研究','Rule engineering'),Lab7],
+      ['training',GraduationCap,t('调查演练','Training'),Training],
+    ]},
     {caption:t('综合研判','Analysis & triage'), tools:[
       ['reliability',ShieldHalf,t('证据可靠性','Reliability'),Reliability],
       ['plan',Route,t('补证计划','Evidence plan'),EvidencePlan],
@@ -59,7 +71,7 @@ export default function Studio(props:Tools) {
       ['proof', Fingerprint, t('签名与核验','Sign & verify'),Proof],
     ]},
   ] as const
-  const tabs=[...groups[0].tools,...groups[1].tools,...groups[2].tools,...groups[3].tools]
+  const tabs=[...groups[0].tools,...groups[1].tools,...groups[2].tools,...groups[3].tools,...groups[4].tools]
   type Tab=typeof tabs[number][0]
   const [tab,choose]=useState<Tab>('events')
   const [visited,remember]=useState<Tab[]>(['events'])
@@ -107,9 +119,11 @@ export default function Studio(props:Tools) {
         {t('查询','Run')} <code>{trace.run_id.slice(0,10)}</code>
         <div className="flex"/><span className="badge">{props.masked?t('已遮盖','Masked'):t('本地显示','Local view')}</span>
       </div>
-      {tabs.map(([id,,,Panel])=>visited.includes(id)&&(!['approvals','proof','machine','operations','reliability'].includes(id)||tab===id)&&<div className="deskPane" key={id} hidden={id!==tab} role="region" aria-label={active[2]} tabIndex={-1}>
+      {tabs.map(([id,,,Panel])=>visited.includes(id)&&(!['board','training','approvals' ,'proof','machine','operations','reliability'].includes(id)||tab===id)&&<div className="deskPane" key={id} hidden={id!==tab} role="region" aria-label={active[2]} tabIndex={-1}>
         <h2 aria-live="polite">{active[2]}</h2>
-        <Panel {...props}/>
+        {props.current.role==='viewer'&&['council','fusion','memory','engineering','training'].includes(id)?
+          <p className="muted">{t('此操作需要分析员或管理员权限。','This action requires an analyst or administrator.')}</p>:
+          <Panel {...props}/>}
       </div>)}
     </div>
   </div>

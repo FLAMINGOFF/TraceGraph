@@ -15,7 +15,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-IMAGE = "tracegraph:6.0.0"
+IMAGE = "tracegraph:7.0.0"
 
 
 def check(condition):

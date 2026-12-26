@@ -58,8 +58,8 @@ jobs:
           docker compose config --quiet
           helm lint deploy/chart
           helm template tracegraph deploy/chart > "$RUNNER_TEMP/manifest.yaml"
-          docker build -t tracegraph:6.0.0 -f deploy/Dockerfile .
-          docker run --rm --network none --read-only tracegraph:6.0.0 schema > "$RUNNER_TEMP/schema.json"
+          docker build -t tracegraph:7.0.0 -f deploy/Dockerfile .
+          docker run --rm --network none --read-only tracegraph:7.0.0 schema > "$RUNNER_TEMP/schema.json"
           python -c 'import sys,json; assert json.load(sys.stdin)["openapi"]=="3.1.0"' < "$RUNNER_TEMP/schema.json"
       - name: Exercise two disposable Kubernetes workers
         timeout-minutes: 12

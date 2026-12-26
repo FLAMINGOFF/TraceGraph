@@ -50,7 +50,7 @@ def questions(pins):
         raise SystemExit("Incomplete inference")
 
 
-def endpoint(engine, grammar, chat=False, blind=False):
+def endpoint(engine, grammar, chat=False, blind=False, council=False):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass
@@ -61,7 +61,11 @@ def endpoint(engine, grammar, chat=False, blind=False):
                 return self.send_error(400)
             request = json.loads(self.rfile.read(size))
             system, user = request["messages"]
-            if blind:
+            if council:
+                data = json.loads(user["content"])
+                if set(data) != {"role", "topic", "events", "unresolved", "concern", "state"}:
+                    return self.send_error(400)
+            elif blind:
                 if user["content"] not in {q for _,a,b in QUESTIONS for q in (a,b)}:
                     return self.send_error(400)
             else:
@@ -86,7 +90,7 @@ def endpoint(engine, grammar, chat=False, blind=False):
     return Handler
 
 
-def run(weights,chat,blind=False):
+def run(weights,chat,blind=False,council=False,gpu=False):
     import llama_cpp
     schema = {"type":"object", "properties":{
         "topic":{"type":"string","enum":list(assistant.EXAMPLES)},
@@ -100,11 +104,11 @@ def run(weights,chat,blind=False):
                 if hashlib.file_digest(f, "sha256").hexdigest() != pin:
                     raise ValueError("digest mismatch")
             start = time.monotonic()
-            engine = llama_cpp.Llama(model_path=path,n_gpu_layers=0,n_threads=2,n_threads_batch=2,n_ctx=1024,seed=9216,verbose=False)
+            engine = llama_cpp.Llama(model_path=path,n_gpu_layers=-1 if gpu else 0,n_threads=2,n_threads_batch=2,n_ctx=1024,seed=9216,verbose=False)
             stack.callback(engine.close)
             pins.append(dict(sha256=pin, load_ms=round((time.monotonic()-start)*1000,1)))
             grammar = llama_cpp.LlamaGrammar.from_json_schema(json.dumps(schema), verbose=False)
-            server = stack.enter_context(HTTPServer(("127.0.0.1", 0), endpoint(engine, grammar, chat, blind)))
+            server = stack.enter_context(HTTPServer(("127.0.0.1", 0), endpoint(engine, grammar, chat, blind, council)))
             Thread(target=server.serve_forever, daemon=True).start()
             stack.callback(server.shutdown)
             alias = ("deepseek","openai","glm")[i]
@@ -117,6 +121,17 @@ def run(weights,chat,blind=False):
         info = service.dispatch(home,"demo",{})
         base = dict(case_id=info["case_id"])
         trace = service.dispatch(home,"trace",dict(base,seed=info["seed"],max_hops=7))
+        if council:
+            report = service.dispatch(home, "v7", dict(base,run_id=trace["run_id"], section="council",
+                                      action="review", masked=False, model=True))
+            trials = [dict(role=item["role"], providers=item["providers"], agreed=item["agreed"],
+                           verified=item["verified"], refs=len(item["refs"])) for item in report["roles"]]
+            print(json.dumps(dict(backend=llama_cpp.__version__, gpu_requested=gpu, weights=pins,
+                                  trials=trials, checks=report["checks"]),indent=2))
+            if len(trials)!=6 or not all(len(t["providers"]) == len(weights) and
+                    all(v["output_tokens"] for v in t["providers"]) and t["verified"]==t["refs"] for t in trials):
+                raise SystemExit("Incomplete council")
+            return
         stats = []
         for question in ("timeline","network","missing evidence"):
             start = time.monotonic()
@@ -136,7 +151,11 @@ if __name__=="__main__":
     parser.add_argument("--weight", nargs=2, action="append", metavar=("GGUF","SHA256"), required=True)
     parser.add_argument("--chat", action="store_true")
     parser.add_argument("--questions", action="store_true", help="classify 18 fixed questions without hints")
+    parser.add_argument("--council", action="store_true", help="six independent aggregate-only prompts")
+    parser.add_argument("--gpu", action="store_true", help="request layer offload on a compatible build")
     args = parser.parse_args()
+    if args.council and args.questions:
+        parser.error("choose one benchmark")
     if len(args.weight)>3:
         parser.error("use up to three weights")
-    run(args.weight,args.chat or args.questions,args.questions)
+    run(args.weight,args.chat or args.questions or args.council,args.questions,args.council,args.gpu)

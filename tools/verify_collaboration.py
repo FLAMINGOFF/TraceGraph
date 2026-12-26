@@ -80,6 +80,14 @@ def main():
         if (len(notes) != 30 or {(n["user"], n["text"]) for n in notes} != expected
                 or any(n["snapshot_id"] != meta["snapshot_id"] for n in notes)):
             raise RuntimeError("Concurrent note mismatch")
+        run = owner.call("trace", seed="e5")["run_id"]
+        params = dict(run_id=run, event_id="e2", text="Review", kind="handoff", assignee="A2", head="")
+        head = clients["A1"].call("post", **params)["head"]
+        owner.call("post", error="STALE_REVISION", **params)
+        reply = dict(run_id=run, event_id="e2", reply=head, head=head, kind="ack", text="Read")
+        owner.call("post", error="PERMISSION_DENIED", **reply)
+        clients["A2"].call("post", **reply)
+        assert [r["user"] for r in owner.call("board", run_id=run)["items"]] == ["A2", "A1"]
         owner.call("revoke", user="A1")
         clients["A1"].call("notes", error="AUTH_FAILED")
         remaining = clients["A2"]

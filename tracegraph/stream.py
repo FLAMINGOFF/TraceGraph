@@ -82,6 +82,7 @@ class Window:
             db.executescript("""
               PRAGMA trusted_schema=OFF;
               PRAGMA synchronous=FULL;
+              PRAGMA cache_size=-16384;
               PRAGMA journal_mode=WAL;
               CREATE TABLE IF NOT EXISTS profile(id INTEGER PRIMARY KEY, value TEXT);
               CREATE TABLE IF NOT EXISTS messages(seq INTEGER PRIMARY KEY, part INT, off INT, digest TEXT,
@@ -117,13 +118,15 @@ class Window:
     def close(self):
         self.db.close()
 
-    def _edges(self, scope, rows):
+    def _edges(self, scope, rows, fresh=False):
         """Extend the live tail, retract edges on overlap, rebuild only for an out-of-order scope."""
         db = self.db
-        old = db.execute("SELECT last_lo,prev,pending,upper FROM tail WHERE scope=?", (scope,)).fetchone()
+        old = None if fresh else db.execute("SELECT last_lo,prev,pending,upper FROM tail WHERE scope=?", (scope,)).fetchone()
         rows.sort(key=lambda x:(x[1],x[0]))
         repair = old and rows[0][1] < old[0]
-        if old is None or repair:
+        if fresh:
+            prev = pending = upper = None
+        elif old is None or repair:
             # A missing tail is normal on a legacy spool. Recreate just this actor.
             db.execute("DELETE FROM candidates WHERE scope=?", (scope,))
             rows = db.execute("SELECT seq,lo,hi FROM messages WHERE scope=? ORDER BY lo,seq", (scope,))
@@ -163,6 +166,11 @@ class Window:
         with db:
             db.execute("BEGIN IMMEDIATE")
             count,bytes_pending = db.execute("SELECT pending,octets FROM metrics WHERE id=1").fetchone()
+            # Rows are immutable once accepted, including the published offset ledger.
+            # The write transaction serializes sequence allocation across windows.
+            previous = db.execute("SELECT coalesce(max(seq),0) FROM messages").fetchone()[0]
+            batch, fingerprints = [], {}
+            decoder = json.JSONDecoder(object_pairs_hook=store._strict_object)
             for i,(part,offset,raw) in enumerate(messages):
                 require(i<5000 and type(part) is int and type(offset) is int and
                         0<=part<2**31 and 0<=offset<2**63 and isinstance(raw,bytes))
@@ -172,14 +180,16 @@ class Window:
                     progress[part]=db.execute("SELECT last_off,max_t FROM progress WHERE part=?", (part,)).fetchone()
                 prev=progress[part]
                 if prev is not None and offset <= prev[0]:
-                    old=db.execute("SELECT digest FROM messages WHERE part=? AND off=?",(part,offset)).fetchone()
+                    old = fingerprints.get((part,offset))
+                    if old is None:
+                        old=db.execute("SELECT digest FROM messages WHERE part=? AND off=?",(part,offset)).fetchone()
                     require(old, "STALE_OFFSET")
                     require(old[0]==fingerprint, "STREAM_CONFLICT")
                     repeated+=1
                     continue
                 octets+=len(raw)
                 require(count+added<self.capacity and bytes_pending+octets<=BYTE_CAP, "BACKPRESSURE")
-                row=json.loads(raw.decode("utf-8"), object_pairs_hook=store._strict_object)
+                row=decoder.decode(raw.decode("utf-8"))
                 record=adapters.normalize(row,self.kind,f"{self.topic}:{part}:{offset}",plugin=self.spec)
                 require(len(record)==12)
                 _,t,lo,hi,host,actor,_,_,op,*_=record
@@ -191,16 +201,19 @@ class Window:
                     if key not in domains:
                         domains[key]=sha256(adapters.canonical([self.kind,host,actor]).encode()).hexdigest()
                     scope=domains[key]
-                pos = db.execute("""INSERT INTO messages(part,off,digest,body,t,late,scope,lo,hi)
-                              VALUES (?,?,?,?,?,?,?,?,?)""",(part,offset,fingerprint,raw,t,late,scope,lo,hi))
+                seq = previous + added + 1
+                fingerprints[part,offset] = (fingerprint,)
+                batch.append((seq,part,offset,fingerprint,raw,t,late,scope,lo,hi))
                 if scope is not None:
-                    affected.setdefault(scope,[]).append((pos.lastrowid,lo,hi))
+                    affected.setdefault(scope,[]).append((seq,lo,hi))
                 progress[part]=(offset,max(t,prev[1]) if prev else t)
                 added+=1
+            db.executemany("""INSERT INTO messages(seq,part,off,digest,body,t,late,scope,lo,hi)
+                              VALUES (?,?,?,?,?,?,?,?,?,?)""", batch)
             db.executemany("INSERT OR REPLACE INTO progress VALUES(?,?,?)",
                            ((part,*state) for part,state in progress.items()))
             for scope,rows in affected.items():
-                rebuilt,lost = self._edges(scope,rows)
+                rebuilt,lost = self._edges(scope,rows,fresh=previous==0)
                 repairs+=rebuilt
                 invalidated+=lost
             db.execute("""UPDATE metrics SET received=received+?,duplicated=duplicated+?,
@@ -298,7 +311,7 @@ def consume(queue, settings, seconds=30, *, factory=None):
                       "enable.ssl.certificate.verification":True,"ssl.endpoint.identification.algorithm":"https",
                       "fetch.wait.max.ms":50,"queued.max.messages.kbytes":65536})
     deadline=time.monotonic()+seconds
-    target=2048
+    target=4096
     rounds=0
     # Estimate useful fetch size, then validate exact byte counts before staging.
     avg=256
@@ -312,7 +325,7 @@ def consume(queue, settings, seconds=30, *, factory=None):
                 break
             available=BYTE_CAP-stat["bytes"]
             take=min(target,queue.capacity-stat["pending"],max(1,available//avg))
-            batch=consumer.consume(num_messages=take, timeout=min(.15,max(.001,deadline-time.monotonic())))
+            batch=consumer.consume(num_messages=take, timeout=min(.05,max(.001,deadline-time.monotonic())))
             if not batch:
                 continue
             size=0

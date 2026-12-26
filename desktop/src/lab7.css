@@ -1,0 +1,16 @@
+.tgLab7{display:grid;gap:12px;grid-template-columns:minmax(0,1fr);line-height:1.55;font-size:13px}
+.tgLab7 h3,.tgLab7 p{margin:0}
+.tgLab7 .inline{flex-wrap:wrap}
+.tgLab7 p{color:var(--muted)}
+.tgLab7 .warning{color:var(--orange)}
+.tgLabBranches{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+.tgLabBranches label{display:grid;gap:5px;color:var(--muted)}
+.tgLabBranches select,.tgLab7 textarea{width:100%;background:var(--base);color:var(--text);border:1px solid var(--outline);padding:8px;border-radius:6px}
+.tgLab7 textarea{min-height:165px;font:13px/1.5 ui-monospace,monospace;resize:vertical}
+.tgLabCard{background:var(--bar);border:1px solid var(--line);border-radius:8px;padding:14px;overflow:auto}
+.tgLabCard table{border-collapse:collapse;width:100%;margin:8px 0 14px;font-variant-numeric:tabular-nums}
+.tgLabCard th,.tgLabCard td{text-align:left;padding:7px 6px;border-bottom:1px solid var(--line);white-space:nowrap}
+.tgLabCard summary{padding:7px 0;cursor:pointer}
+.tgLabCard details{border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.tgLabPills{display:flex;flex-wrap:wrap;gap:6px}
+.tgLabPills code{background:var(--base);padding:2px 6px;border-radius:4px;overflow-wrap:anywhere}

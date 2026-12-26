@@ -27,6 +27,8 @@ PRIVATE = tuple(ipaddress.IPv4Network(network) for network in ("10.0.0.0/8", "17
 # No client paths, raw evidence, exports, model calls, administrative actions,
 # case selectors or free-form engine commands may pass this boundary.
 FIELDS = {
+    "board": {"run_id"},
+    "post": {"run_id", "head", "text", "event_id", "assignee", "reply", "kind"},
     "search": {"text", "limit", "offset"},
     "timeline": {"start", "end", "limit", "offset", "seed"},
     "history": {"host", "limit", "at", "compare_at", "bins"},
@@ -41,7 +43,7 @@ FIELDS = {
     "review": {"event_id"},
     "annotate": {"event_id", "vote", "reason"},
 }
-ERRORS = {"NOT_AUTHORIZED", "REQUEST_DENIED", "REQUEST_FAILED", "PERMISSION_DENIED",
+ERRORS = {"INVALID_USER", "STALE_REVISION", "NOT_AUTHORIZED", "REQUEST_DENIED", "REQUEST_FAILED", "PERMISSION_DENIED",
           "NO_EVENT", "SEED_UNAVAILABLE", "INVALID_RANGE", "INVALID_WINDOW", "INVALID_NOTE",
           "INVALID_REFERENCE", "RESPONSE_LIMIT", "INVALID_QUERY", "SESSION_CLOSED",
           "INVALID_EVENT", "INVALID_REVIEW", "REVIEW_FINAL", "REVIEW_LIMIT"}
@@ -140,7 +142,7 @@ def validate(frame):
         if k in FIELDS[method] and data.setdefault(k, cap) > cap:
             raise ValueError("REQUEST_DENIED")
     if ((method == "trace" and "seed" not in data) or (method == "note" and "text" not in data)
-            or (method in ("review", "annotate", "request", "decision") and data.keys() != FIELDS[method])):
+            or (method in ("board", "post", "review", "annotate", "request", "decision") and data.keys() != FIELDS[method])):
         raise ValueError("REQUEST_DENIED")
     return method, data
 

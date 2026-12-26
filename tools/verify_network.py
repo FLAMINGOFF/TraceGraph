@@ -91,7 +91,14 @@ def verify(home):
                 check(admin("annotate", event_id="e2", vote="unknown",
                             reason="Independent synthetic test")["status"] == "unresolved")
                 check(analyst("review", event_id="e2")["label"] is None)
-                check(len(analyst("trace", seed="e5")["events"]) == 3)
+                saved = analyst("trace", seed="e5")
+                check(len(saved["events"]) == 3)
+                request = dict(run_id=saved["run_id"], event_id="e2", kind="comment",
+                               text="Review evidence", reply="", head="", assignee="")
+                post = analyst("post", **request)
+                check(viewer("board", run_id=saved["run_id"])["head"] == post["head"])
+                with denied("PERMISSION_DENIED"):
+                    viewer("post", **request)
                 check(analyst("history")["observed"] == 5)
                 check(analyst("identities")["observed"] == 5)
                 check(analyst("hypotheses")["observed"] == 5)

@@ -31,9 +31,11 @@ def read(base, name):
     return records
 
 
-def append(base, name, record):
+def append(base, name, record, *, expected=None):
     with store._writer(base):
         rows = read(base, name)
+        if expected is not None and expected != (rows[0]["id"] if rows else ""):
+            raise ValueError("STALE_REVISION")
         entry = dict(record, id=sha(record))
         if any(r["id"] == entry["id"] for r in rows):
             return entry

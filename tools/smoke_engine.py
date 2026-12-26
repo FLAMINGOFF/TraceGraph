@@ -95,6 +95,12 @@ def main():
             ("unlock", dict(case_id="Packaged", user="Test", password=secret))])
         assert opened["ok"]
         current = dict(case_id=demo["case_id"],run_id=graph["run_id"])
+        council, clock, study, exercise, archive7, scope7 = communicate(binary, home, [
+            ("v7", dict(current, section="council")), ("v7", dict(current, section="time")),
+            ("v7", dict(current, section="lab", action="study")), ("v7", dict(current, section="training")),
+            ("v7", dict(current, section="memory")), ("v7", dict(current, section="correlate"))])
+        assert len(council["roles"]) == 6 and clock["events"] and "answer" not in exercise
+        assert "temporal_scored" in study and archive7["count"] == 0 and scope7["events"] >= 10
         history, scopes, hypotheses, center, doc, notebook = communicate(binary, home, [
             ("history", demo), ("identities", demo), ("hypotheses", demo), ("center", current),
             ("knowledge", dict(**current,title="Local reference", text="File review for trace investigators")),

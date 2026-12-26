@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, ChevronDown, CircleHelp, Crosshair,
@@ -12,7 +12,7 @@ import Investigation from './Investigation'
 import { CaseActions } from './Manager'
 import Graph from './Graph'
 import CommandCenter,{Monitor} from './CommandCenter'
-import Studio from './Studio'
+const Studio = lazy(()=>import('./Studio'))
 import {Login} from './Access'
 import Dialogs, { DialogName, Modal } from './Dialogs'
 import './styles.css'
@@ -360,11 +360,12 @@ function App() {
       <span className="footHint"><ShieldCheck/>{t('关联不代表内容来源已证实','A link does not prove content origin')}</span>
     </footer>
     {(dialog==='studio'||dialog==='command') && refCase && trace && seed && current && <Modal title={dialog==='command'?t('调查指挥中心','Investigation command center'):t('调查工作台','Investigation workbench')} close={()=>open()}>
+      <Suspense fallback={<div className="busy" role="status"><Loader2 className="spin"/>{t('载入工作台','Loading workbench')}</div>}>
       <DialogDesk openRun={saved=>reopen(refCase.case_id,saved.snapshot_id,saved)} key={JSON.stringify([trace.run_id,masked])} {...{refCase,current,cases,trace,seed,query,view,masked,t}} active={selection||seed} inspect={id=>{
         const event=trace.events.find(row=>row.id===id)
         if(event){select(event);open()}
         else reopen(refCase.case_id,refCase.snapshot_id,undefined,id)
-      }}/>
+      }}/></Suspense>
     </Modal>}
     {dialog && dialog!=='studio' && dialog!=='command' && <Dialogs runId={trace?.run_id} eventId={selection?.id} name={dialog} cases={cases} current={refCase} path={path} clock={clock} t={t} query={query} truncated={!!trace?.continuation}
       close={() => open(undefined)} apply={params => submit(params)} reopen={reopen} managed={managed} demo={showDemo} add={add} confirmExport={exportBundle}/>}

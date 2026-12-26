@@ -1,6 +1,6 @@
 # TraceGraph 桌面端构建与复核
 
-版本 6.0.0。按目标系统分别构建。源码开发需要 Python 3.12、Node.js 22、npm、稳定版 Rust 和 [Tauri 2 本机编译依赖](https://v2.tauri.app/start/prerequisites/)。安装包内置引擎，运行时使用本机 WebView。开发时下载依赖需要网络。
+版本 7.0.0。按目标系统分别构建。源码开发需要 Python 3.12、Node.js 22、npm、稳定版 Rust 和 [Tauri 2 本机编译依赖](https://v2.tauri.app/start/prerequisites/)。安装包内置引擎，运行时使用本机 WebView。开发时下载依赖需要网络。
 
 ## 在仓库根目录构建
 

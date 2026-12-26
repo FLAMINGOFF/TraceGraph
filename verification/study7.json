@@ -1,0 +1,1798 @@
+{
+  "version": "tracegraph.research/7",
+  "synthetic": {
+    "train": [
+      710000,
+      715999
+    ],
+    "development": [
+      718000,
+      718399
+    ],
+    "cut": 0.425,
+    "clean": 0.05
+  },
+  "validation": {
+    "mixed": {
+      "start": 720000,
+      "full": {
+        "v5": {
+          "tp": 369,
+          "fp": 51,
+          "tn": 3708,
+          "fn": 143,
+          "unscored_positive": 0,
+          "unscored_negative": 0,
+          "unknown": 0,
+          "precision": 0.878571,
+          "recall": 0.720703,
+          "f1": 0.791845,
+          "false_positive_rate": 0.013567,
+          "coverage": 1.0,
+          "graphs": 200,
+          "observed": 4271,
+          "scored": 4271,
+          "mcc_scored": 0.77137
+        },
+        "v6": {
+          "tp": 368,
+          "fp": 53,
+          "tn": 3706,
+          "fn": 144,
+          "unscored_positive": 0,
+          "unscored_negative": 0,
+          "unknown": 0,
+          "precision": 0.874109,
+          "recall": 0.71875,
+          "f1": 0.788853,
+          "false_positive_rate": 0.014099,
+          "coverage": 1.0,
+          "graphs": 200,
+          "observed": 4271,
+          "scored": 4271,
+          "mcc_scored": 0.767845
+        },
+        "v7": {
+          "tp": 370,
+          "fp": 49,
+          "tn": 3710,
+          "fn": 142,
+          "unscored_positive": 0,
+          "unscored_negative": 0,
+          "unknown": 0,
+          "precision": 0.883055,
+          "recall": 0.722656,
+          "f1": 0.794844,
+          "false_positive_rate": 0.013035,
+          "coverage": 1.0,
+          "graphs": 200,
+          "observed": 4271,
+          "scored": 4271,
+          "mcc_scored": 0.774903,
+          "roc_auc": 0.958247,
+          "average_precision": 0.868893,
+          "curve_scored": 4271,
+          "bootstrap": {
+            "f1": [
+              0.761194,
+              0.820942
+            ],
+            "precision": [
+              0.847926,
+              0.914358
+            ],
+            "recall": [
+              0.682785,
+              0.755963
+            ],
+            "coverage": [
+              1.0,
+              1.0
+            ],
+            "method": "scene-bootstrap-95",
+            "repetitions": 400,
+            "defined": {
+              "f1": 400,
+              "precision": 400,
+              "recall": 400,
+              "coverage": 400
+            }
+          }
+        },
+        "paired_v6_v7": {
+          "delta": 0.005991,
+          "p": 0.061,
+          "permutations": 999,
+          "method": "paired-scene/uncorrected"
+        }
+      },
+      "drop_edges": {
+        "v5": {
+          "tp": 252,
+          "fp": 58,
+          "tn": 3496,
+          "fn": 222,
+          "unscored_positive": 38,
+          "unscored_negative": 205,
+          "unknown": 0,
+          "precision": 0.812903,
+          "recall": 0.492188,
+          "f1": 0.613139,
+          "false_positive_rate": 0.01632,
+          "coverage": 0.943105,
+          "graphs": 200,
+          "observed": 4271,
+          "scored": 4028,
+          "mcc_scored": 0.623009
+        },
+        "v6": {
+          "tp": 334,
+          "fp": 53,
+          "tn": 3501,
+          "fn": 140,
+          "unscored_positive": 38,
+          "unscored_negative": 205,
+          "unknown": 0,
+          "precision": 0.863049,
+          "recall": 0.652344,
+          "f1": 0.743048,
+          "false_positive_rate": 0.014913,
+          "coverage": 0.943105,
+          "graphs": 200,
+          "observed": 4271,
+          "scored": 4028,
+          "mcc_scored": 0.754154
+        },
+        "v7": {
+          "tp": 336,
+          "fp": 49,
+          "tn": 3505,
+          "fn": 138,
+          "unscored_positive": 38,
+          "unscored_negative": 205,
+          "unknown": 0,
+          "precision": 0.872727,
+          "recall": 0.65625,
+          "f1": 0.749164,
+          "false_positive_rate": 0.013787,
+          "coverage": 0.943105,
+          "graphs": 200,
+          "observed": 4271,
+          "scored": 4028,
+          "mcc_scored": 0.761761,
+          "roc_auc": 0.955238,
+          "average_precision": 0.85834,
+          "curve_scored": 4028,
+          "bootstrap": {
+            "f1": [
+              0.711628,
+              0.778281
+            ],
+            "precision": [
+              0.830688,
+              0.906494
+            ],
+            "recall": [
+              0.614203,
+              0.695009
+            ],
+            "coverage": [
+              0.938191,
+              0.946985
+            ],
+            "method": "scene-bootstrap-95",
+            "repetitions": 400,
+            "defined": {
+              "f1": 400,
+              "precision": 400,
+              "recall": 400,
+              "coverage": 400
+            }
+          }
+        },
+        "paired_v6_v7": {
+          "delta": 0.006116,
+          "p": 0.061,
+          "permutations": 999,
+          "method": "paired-scene/uncorrected"
+        }
+      }
+    },
+    "swap": {
+      "start": 721000,
+      "full": {
+        "v5": {
+          "tp": 311,
+          "fp": 76,
+          "tn": 2053,
+          "fn": 75,
+          "unscored_positive": 14,
+          "unscored_negative": 65,
+          "unknown": 0,
+          "precision": 0.803618,
+          "recall": 0.7775,
+          "f1": 0.790343,
+          "false_positive_rate": 0.035698,
+          "coverage": 0.969545,
+          "graphs": 200,
+          "observed": 2594,
+          "scored": 2515,
+          "mcc_scored": 0.769187
+        },
+        "v6": {
+          "tp": 377,
+          "fp": 1,
+          "tn": 2128,
+          "fn": 9,
+          "unscored_positive": 14,
+          "unscored_negative": 65,
+          "unknown": 0,
+          "precision": 0.997354,
+          "recall": 0.9425,
+          "f1": 0.969152,
+          "false_positive_rate": 0.00047,
+          "coverage": 0.969545,
+          "graphs": 200,
+          "observed": 2594,
+          "scored": 2515,
+          "mcc_scored": 0.984642
+        },
+        "v7": {
+          "tp": 377,
+          "fp": 1,
+          "tn": 2128,
+          "fn": 9,
+          "unscored_positive": 14,
+          "unscored_negative": 65,
+          "unknown": 0,
+          "precision": 0.997354,
+          "recall": 0.9425,
+          "f1": 0.969152,
+          "false_positive_rate": 0.00047,
+          "coverage": 0.969545,
+          "graphs": 200,
+          "observed": 2594,
+          "scored": 2515,
+          "mcc_scored": 0.984642,
+          "roc_auc": 0.999894,
+          "average_precision": 0.999426,
+          "curve_scored": 2515,
+          "bootstrap": {
+            "f1": [
+              0.95176,
+              0.984772
+            ],
+            "precision": [
+              0.992063,
+              1.0
+            ],
+            "recall": [
+              0.9125,
+              0.9725
+            ],
+            "coverage": [
+              0.962577,
+              0.976399
+            ],
+            "method": "scene-bootstrap-95",
+            "repetitions": 400,
+            "defined": {
+              "f1": 400,
+              "precision": 400,
+              "recall": 400,
+              "coverage": 400
+            }
+          }
+        },
+        "paired_v6_v7": {
+          "delta": 0.0,
+          "p": 1.0,
+          "permutations": 999,
+          "method": "paired-scene/uncorrected"
+        }
+      },
+      "drop_edges": {
+        "v5": {
+          "tp": 240,
+          "fp": 139,
+          "tn": 1744,
+          "fn": 84,
+          "unscored_positive": 76,
+          "unscored_negative": 311,
+          "unknown": 0,
+          "precision": 0.633245,
+          "recall": 0.6,
+          "f1": 0.616175,
+          "false_positive_rate": 0.073818,
+          "coverage": 0.85081,
+          "graphs": 200,
+          "observed": 2594,
+          "scored": 2207,
+          "mcc_scored": 0.625843
+        },
+        "v6": {
+          "tp": 314,
+          "fp": 2,
+          "tn": 1881,
+          "fn": 10,
+          "unscored_positive": 76,
+          "unscored_negative": 311,
+          "unknown": 0,
+          "precision": 0.993671,
+          "recall": 0.785,
+          "f1": 0.877095,
+          "false_positive_rate": 0.001062,
+          "coverage": 0.85081,
+          "graphs": 200,
+          "observed": 2594,
+          "scored": 2207,
+          "mcc_scored": 0.978175
+        },
+        "v7": {
+          "tp": 314,
+          "fp": 2,
+          "tn": 1881,
+          "fn": 10,
+          "unscored_positive": 76,
+          "unscored_negative": 311,
+          "unknown": 0,
+          "precision": 0.993671,
+          "recall": 0.785,
+          "f1": 0.877095,
+          "false_positive_rate": 0.001062,
+          "coverage": 0.85081,
+          "graphs": 200,
+          "observed": 2594,
+          "scored": 2207,
+          "mcc_scored": 0.978175,
+          "roc_auc": 0.999793,
+          "average_precision": 0.998822,
+          "curve_scored": 2207,
+          "bootstrap": {
+            "f1": [
+              0.851429,
+              0.90137
+            ],
+            "precision": [
+              0.984277,
+              1.0
+            ],
+            "recall": [
+              0.745,
+              0.8225
+            ],
+            "coverage": [
+              0.837043,
+              0.861678
+            ],
+            "method": "scene-bootstrap-95",
+            "repetitions": 400,
+            "defined": {
+              "f1": 400,
+              "precision": 400,
+              "recall": 400,
+              "coverage": 400
+            }
+          }
+        },
+        "paired_v6_v7": {
+          "delta": 0.0,
+          "p": 1.0,
+          "permutations": 999,
+          "method": "paired-scene/uncorrected"
+        }
+      }
+    },
+    "normal": {
+      "start": 722000,
+      "full": {
+        "v5": {
+          "tp": 0,
+          "fp": 13,
+          "tn": 4186,
+          "fn": 0,
+          "unscored_positive": 0,
+          "unscored_negative": 0,
+          "unknown": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "false_positive_rate": 0.003096,
+          "coverage": 1.0,
+          "graphs": 200,
+          "observed": 4199,
+          "scored": 4199,
+          "mcc_scored": null
+        },
+        "v6": {
+          "tp": 0,
+          "fp": 10,
+          "tn": 4189,
+          "fn": 0,
+          "unscored_positive": 0,
+          "unscored_negative": 0,
+          "unknown": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "false_positive_rate": 0.002382,
+          "coverage": 1.0,
+          "graphs": 200,
+          "observed": 4199,
+          "scored": 4199,
+          "mcc_scored": null
+        },
+        "v7": {
+          "tp": 0,
+          "fp": 14,
+          "tn": 4185,
+          "fn": 0,
+          "unscored_positive": 0,
+          "unscored_negative": 0,
+          "unknown": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "false_positive_rate": 0.003334,
+          "coverage": 1.0,
+          "graphs": 200,
+          "observed": 4199,
+          "scored": 4199,
+          "mcc_scored": null,
+          "roc_auc": null,
+          "average_precision": null,
+          "curve_scored": 4199
+        }
+      },
+      "drop_edges": {
+        "v5": {
+          "tp": 0,
+          "fp": 6,
+          "tn": 3961,
+          "fn": 0,
+          "unscored_positive": 0,
+          "unscored_negative": 232,
+          "unknown": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "false_positive_rate": 0.001512,
+          "coverage": 0.944749,
+          "graphs": 200,
+          "observed": 4199,
+          "scored": 3967,
+          "mcc_scored": null
+        },
+        "v6": {
+          "tp": 0,
+          "fp": 10,
+          "tn": 3957,
+          "fn": 0,
+          "unscored_positive": 0,
+          "unscored_negative": 232,
+          "unknown": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "false_positive_rate": 0.002521,
+          "coverage": 0.944749,
+          "graphs": 200,
+          "observed": 4199,
+          "scored": 3967,
+          "mcc_scored": null
+        },
+        "v7": {
+          "tp": 0,
+          "fp": 14,
+          "tn": 3953,
+          "fn": 0,
+          "unscored_positive": 0,
+          "unscored_negative": 232,
+          "unknown": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "false_positive_rate": 0.003529,
+          "coverage": 0.944749,
+          "graphs": 200,
+          "observed": 4199,
+          "scored": 3967,
+          "mcc_scored": null,
+          "roc_auc": null,
+          "average_precision": null,
+          "curve_scored": 3967
+        }
+      }
+    }
+  },
+  "decision": {
+    "eligible": false,
+    "reasons": [
+      "mixed.full.target",
+      "normal.full.false_alarm_regression",
+      "normal.drop_edges.false_alarm_regression"
+    ],
+    "automatic_promotion": false
+  },
+  "holdout": {
+    "mixed": {
+      "start": 730000,
+      "full": {
+        "v5": {
+          "tp": 933,
+          "fp": 107,
+          "tn": 9359,
+          "fn": 325,
+          "unscored_positive": 0,
+          "unscored_negative": 0,
+          "unknown": 0,
+          "precision": 0.897115,
+          "recall": 0.741653,
+          "f1": 0.81201,
+          "false_positive_rate": 0.011304,
+          "coverage": 1.0,
+          "graphs": 500,
+          "observed": 10724,
+          "scored": 10724,
+          "mcc_scored": 0.794164
+        },
+        "v6": {
+          "tp": 927,
+          "fp": 105,
+          "tn": 9361,
+          "fn": 331,
+          "unscored_positive": 0,
+          "unscored_negative": 0,
+          "unknown": 0,
+          "precision": 0.898256,
+          "recall": 0.736884,
+          "f1": 0.809607,
+          "false_positive_rate": 0.011092,
+          "coverage": 1.0,
+          "graphs": 500,
+          "observed": 10724,
+          "scored": 10724,
+          "mcc_scored": 0.791934
+        },
+        "v7": {
+          "tp": 929,
+          "fp": 101,
+          "tn": 9365,
+          "fn": 329,
+          "unscored_positive": 0,
+          "unscored_negative": 0,
+          "unknown": 0,
+          "precision": 0.901942,
+          "recall": 0.738474,
+          "f1": 0.812063,
+          "false_positive_rate": 0.01067,
+          "coverage": 1.0,
+          "graphs": 500,
+          "observed": 10724,
+          "scored": 10724,
+          "mcc_scored": 0.794818,
+          "roc_auc": 0.961654,
+          "average_precision": 0.87408,
+          "curve_scored": 10724,
+          "bootstrap": {
+            "f1": [
+              0.791304,
+              0.830861
+            ],
+            "precision": [
+              0.88241,
+              0.919355
+            ],
+            "recall": [
+              0.714286,
+              0.764754
+            ],
+            "coverage": [
+              1.0,
+              1.0
+            ],
+            "method": "scene-bootstrap-95",
+            "repetitions": 400,
+            "defined": {
+              "f1": 400,
+              "precision": 400,
+              "recall": 400,
+              "coverage": 400
+            }
+          }
+        },
+        "paired_v6_v7": {
+          "delta": 0.002456,
+          "p": 0.169,
+          "permutations": 999,
+          "method": "paired-scene/uncorrected"
+        }
+      },
+      "drop_edges": {
+        "v5": {
+          "tp": 631,
+          "fp": 112,
+          "tn": 8829,
+          "fn": 547,
+          "unscored_positive": 80,
+          "unscored_negative": 525,
+          "unknown": 0,
+          "precision": 0.84926,
+          "recall": 0.50159,
+          "f1": 0.630685,
+          "false_positive_rate": 0.012527,
+          "coverage": 0.943584,
+          "graphs": 500,
+          "observed": 10724,
+          "scored": 10119,
+          "mcc_scored": 0.643235
+        },
+        "v6": {
+          "tp": 854,
+          "fp": 105,
+          "tn": 8836,
+          "fn": 324,
+          "unscored_positive": 80,
+          "unscored_negative": 525,
+          "unknown": 0,
+          "precision": 0.890511,
+          "recall": 0.678855,
+          "f1": 0.77041,
+          "false_positive_rate": 0.011744,
+          "coverage": 0.943584,
+          "graphs": 500,
+          "observed": 10724,
+          "scored": 10119,
+          "mcc_scored": 0.780959
+        },
+        "v7": {
+          "tp": 856,
+          "fp": 101,
+          "tn": 8840,
+          "fn": 322,
+          "unscored_positive": 80,
+          "unscored_negative": 525,
+          "unknown": 0,
+          "precision": 0.894462,
+          "recall": 0.680445,
+          "f1": 0.772912,
+          "false_positive_rate": 0.011296,
+          "coverage": 0.943584,
+          "graphs": 500,
+          "observed": 10724,
+          "scored": 10119,
+          "mcc_scored": 0.784041,
+          "roc_auc": 0.958459,
+          "average_precision": 0.86497,
+          "curve_scored": 10119,
+          "bootstrap": {
+            "f1": [
+              0.751666,
+              0.792535
+            ],
+            "precision": [
+              0.874058,
+              0.914163
+            ],
+            "recall": [
+              0.654874,
+              0.705179
+            ],
+            "coverage": [
+              0.941211,
+              0.945634
+            ],
+            "method": "scene-bootstrap-95",
+            "repetitions": 400,
+            "defined": {
+              "f1": 400,
+              "precision": 400,
+              "recall": 400,
+              "coverage": 400
+            }
+          }
+        },
+        "paired_v6_v7": {
+          "delta": 0.002501,
+          "p": 0.188,
+          "permutations": 999,
+          "method": "paired-scene/uncorrected"
+        }
+      }
+    },
+    "swap": {
+      "start": 731000,
+      "full": {
+        "v5": {
+          "tp": 725,
+          "fp": 191,
+          "tn": 5159,
+          "fn": 244,
+          "unscored_positive": 31,
+          "unscored_negative": 145,
+          "unknown": 0,
+          "precision": 0.791485,
+          "recall": 0.725,
+          "f1": 0.756785,
+          "false_positive_rate": 0.035701,
+          "coverage": 0.972902,
+          "graphs": 500,
+          "observed": 6495,
+          "scored": 6319,
+          "mcc_scored": 0.729213
+        },
+        "v6": {
+          "tp": 928,
+          "fp": 17,
+          "tn": 5333,
+          "fn": 41,
+          "unscored_positive": 31,
+          "unscored_negative": 145,
+          "unknown": 0,
+          "precision": 0.982011,
+          "recall": 0.928,
+          "f1": 0.954242,
+          "false_positive_rate": 0.003178,
+          "coverage": 0.972902,
+          "graphs": 500,
+          "observed": 6495,
+          "scored": 6319,
+          "mcc_scored": 0.964395
+        },
+        "v7": {
+          "tp": 928,
+          "fp": 16,
+          "tn": 5334,
+          "fn": 41,
+          "unscored_positive": 31,
+          "unscored_negative": 145,
+          "unknown": 0,
+          "precision": 0.983051,
+          "recall": 0.928,
+          "f1": 0.954733,
+          "false_positive_rate": 0.002991,
+          "coverage": 0.972902,
+          "graphs": 500,
+          "observed": 6495,
+          "scored": 6319,
+          "mcc_scored": 0.965005,
+          "roc_auc": 0.998925,
+          "average_precision": 0.992203,
+          "curve_scored": 6319,
+          "bootstrap": {
+            "f1": [
+              0.942649,
+              0.965412
+            ],
+            "precision": [
+              0.972133,
+              0.991543
+            ],
+            "recall": [
+              0.907,
+              0.947
+            ],
+            "coverage": [
+              0.969177,
+              0.976896
+            ],
+            "method": "scene-bootstrap-95",
+            "repetitions": 400,
+            "defined": {
+              "f1": 400,
+              "precision": 400,
+              "recall": 400,
+              "coverage": 400
+            }
+          }
+        },
+        "paired_v6_v7": {
+          "delta": 0.000491,
+          "p": 1.0,
+          "permutations": 999,
+          "method": "paired-scene/uncorrected"
+        }
+      },
+      "drop_edges": {
+        "v5": {
+          "tp": 548,
+          "fp": 290,
+          "tn": 4430,
+          "fn": 271,
+          "unscored_positive": 181,
+          "unscored_negative": 775,
+          "unknown": 0,
+          "precision": 0.653938,
+          "recall": 0.548,
+          "f1": 0.5963,
+          "false_positive_rate": 0.061441,
+          "coverage": 0.85281,
+          "graphs": 500,
+          "observed": 6495,
+          "scored": 5539,
+          "mcc_scored": 0.601952
+        },
+        "v6": {
+          "tp": 781,
+          "fp": 16,
+          "tn": 4704,
+          "fn": 38,
+          "unscored_positive": 181,
+          "unscored_negative": 775,
+          "unknown": 0,
+          "precision": 0.979925,
+          "recall": 0.781,
+          "f1": 0.869226,
+          "false_positive_rate": 0.00339,
+          "coverage": 0.85281,
+          "graphs": 500,
+          "observed": 6495,
+          "scored": 5539,
+          "mcc_scored": 0.961
+        },
+        "v7": {
+          "tp": 781,
+          "fp": 15,
+          "tn": 4705,
+          "fn": 38,
+          "unscored_positive": 181,
+          "unscored_negative": 775,
+          "unknown": 0,
+          "precision": 0.981156,
+          "recall": 0.781,
+          "f1": 0.86971,
+          "false_positive_rate": 0.003178,
+          "coverage": 0.85281,
+          "graphs": 500,
+          "observed": 6495,
+          "scored": 5539,
+          "mcc_scored": 0.961717,
+          "roc_auc": 0.998662,
+          "average_precision": 0.990111,
+          "curve_scored": 5539,
+          "bootstrap": {
+            "f1": [
+              0.851831,
+              0.886813
+            ],
+            "precision": [
+              0.968867,
+              0.992405
+            ],
+            "recall": [
+              0.756,
+              0.809
+            ],
+            "coverage": [
+              0.846023,
+              0.859069
+            ],
+            "method": "scene-bootstrap-95",
+            "repetitions": 400,
+            "defined": {
+              "f1": 400,
+              "precision": 400,
+              "recall": 400,
+              "coverage": 400
+            }
+          }
+        },
+        "paired_v6_v7": {
+          "delta": 0.000484,
+          "p": 1.0,
+          "permutations": 999,
+          "method": "paired-scene/uncorrected"
+        }
+      }
+    },
+    "normal": {
+      "start": 732000,
+      "full": {
+        "v5": {
+          "tp": 0,
+          "fp": 76,
+          "tn": 10178,
+          "fn": 0,
+          "unscored_positive": 0,
+          "unscored_negative": 0,
+          "unknown": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "false_positive_rate": 0.007412,
+          "coverage": 1.0,
+          "graphs": 500,
+          "observed": 10254,
+          "scored": 10254,
+          "mcc_scored": null
+        },
+        "v6": {
+          "tp": 0,
+          "fp": 64,
+          "tn": 10190,
+          "fn": 0,
+          "unscored_positive": 0,
+          "unscored_negative": 0,
+          "unknown": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "false_positive_rate": 0.006241,
+          "coverage": 1.0,
+          "graphs": 500,
+          "observed": 10254,
+          "scored": 10254,
+          "mcc_scored": null
+        },
+        "v7": {
+          "tp": 0,
+          "fp": 82,
+          "tn": 10172,
+          "fn": 0,
+          "unscored_positive": 0,
+          "unscored_negative": 0,
+          "unknown": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "false_positive_rate": 0.007997,
+          "coverage": 1.0,
+          "graphs": 500,
+          "observed": 10254,
+          "scored": 10254,
+          "mcc_scored": null,
+          "roc_auc": null,
+          "average_precision": null,
+          "curve_scored": 10254
+        }
+      },
+      "drop_edges": {
+        "v5": {
+          "tp": 0,
+          "fp": 29,
+          "tn": 9614,
+          "fn": 0,
+          "unscored_positive": 0,
+          "unscored_negative": 611,
+          "unknown": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "false_positive_rate": 0.003007,
+          "coverage": 0.940413,
+          "graphs": 500,
+          "observed": 10254,
+          "scored": 9643,
+          "mcc_scored": null
+        },
+        "v6": {
+          "tp": 0,
+          "fp": 64,
+          "tn": 9579,
+          "fn": 0,
+          "unscored_positive": 0,
+          "unscored_negative": 611,
+          "unknown": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "false_positive_rate": 0.006637,
+          "coverage": 0.940413,
+          "graphs": 500,
+          "observed": 10254,
+          "scored": 9643,
+          "mcc_scored": null
+        },
+        "v7": {
+          "tp": 0,
+          "fp": 82,
+          "tn": 9561,
+          "fn": 0,
+          "unscored_positive": 0,
+          "unscored_negative": 611,
+          "unknown": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null,
+          "false_positive_rate": 0.008504,
+          "coverage": 0.940413,
+          "graphs": 500,
+          "observed": 10254,
+          "scored": 9643,
+          "mcc_scored": null,
+          "roc_auc": null,
+          "average_precision": null,
+          "curve_scored": 9643
+        }
+      }
+    }
+  },
+  "historical_mixed": {
+    "v5": {
+      "tp": 899,
+      "fp": 112,
+      "tn": 9142,
+      "fn": 362,
+      "unscored_positive": 0,
+      "unscored_negative": 0,
+      "unknown": 0,
+      "precision": 0.889219,
+      "recall": 0.712926,
+      "f1": 0.791373,
+      "false_positive_rate": 0.012103,
+      "coverage": 1.0,
+      "graphs": 500,
+      "observed": 10515,
+      "scored": 10515,
+      "mcc_scored": 0.772329
+    },
+    "v6": {
+      "tp": 896,
+      "fp": 113,
+      "tn": 9141,
+      "fn": 365,
+      "unscored_positive": 0,
+      "unscored_negative": 0,
+      "unknown": 0,
+      "precision": 0.888008,
+      "recall": 0.710547,
+      "f1": 0.789427,
+      "false_positive_rate": 0.012211,
+      "coverage": 1.0,
+      "graphs": 500,
+      "observed": 10515,
+      "scored": 10515,
+      "mcc_scored": 0.770269
+    },
+    "v7": {
+      "tp": 902,
+      "fp": 108,
+      "tn": 9146,
+      "fn": 359,
+      "unscored_positive": 0,
+      "unscored_negative": 0,
+      "unknown": 0,
+      "precision": 0.893069,
+      "recall": 0.715305,
+      "f1": 0.794364,
+      "false_positive_rate": 0.011671,
+      "coverage": 1.0,
+      "graphs": 500,
+      "observed": 10515,
+      "scored": 10515,
+      "mcc_scored": 0.77577,
+      "roc_auc": 0.957913,
+      "average_precision": 0.866386,
+      "curve_scored": 10515,
+      "bootstrap": {
+        "f1": [
+          0.775473,
+          0.812909
+        ],
+        "precision": [
+          0.874633,
+          0.914428
+        ],
+        "recall": [
+          0.689145,
+          0.740506
+        ],
+        "coverage": [
+          1.0,
+          1.0
+        ],
+        "method": "scene-bootstrap-95",
+        "repetitions": 400,
+        "defined": {
+          "f1": 400,
+          "precision": 400,
+          "recall": 400,
+          "coverage": 400
+        }
+      }
+    },
+    "paired_v6_v7": {
+      "delta": 0.004936,
+      "p": 0.035,
+      "permutations": 999,
+      "method": "paired-scene/uncorrected"
+    }
+  },
+  "independent_feedback": {
+    "status": "not_supplied"
+  },
+  "system_anomalies": {
+    "version": "tracegraph.public-graph/6",
+    "fit_cap": 1200,
+    "results": {
+      "hdfs": {
+        "dropped": 0,
+        "runs": [
+          {
+            "seed": 613,
+            "unit": "block",
+            "splits": {
+              "fit": {
+                "assigned": 2439,
+                "observations": 32341,
+                "used_groups": 90,
+                "used_observations": 1197,
+                "active": 1197,
+                "positive": 2,
+                "unknown_activity": 0
+              },
+              "readout": {
+                "assigned": 1526,
+                "observations": 20124,
+                "used_groups": 1526,
+                "used_observations": 20124,
+                "active": 20100,
+                "positive": 49,
+                "unknown_activity": 0
+              },
+              "calibration": {
+                "assigned": 806,
+                "observations": 10555,
+                "used_groups": 806,
+                "used_observations": 10555,
+                "active": 10545,
+                "positive": 38,
+                "unknown_activity": 1
+              },
+              "select": {
+                "assigned": 744,
+                "observations": 9777,
+                "used_groups": 744,
+                "used_observations": 9777,
+                "active": 9763,
+                "positive": 33,
+                "unknown_activity": 0
+              },
+              "gate": {
+                "assigned": 820,
+                "observations": 10776,
+                "used_groups": 820,
+                "used_observations": 10776,
+                "active": 10762,
+                "positive": 39,
+                "unknown_activity": 0
+              },
+              "holdout": {
+                "assigned": 1605,
+                "observations": 21242,
+                "used_groups": 1605,
+                "used_observations": 21242,
+                "active": 21216,
+                "positive": 58,
+                "unknown_activity": 0
+              }
+            },
+            "thresholds": {
+              "counts": 0.3101021912999321,
+              "multiview": 0.8360229841435308,
+              "readout": 0.6144207379863368
+            },
+            "candidate": "counts",
+            "selection": {
+              "counts": {
+                "hdfs": {
+                  "tp": 19,
+                  "fp": 0,
+                  "tn": 711,
+                  "fn": 14,
+                  "unscored_positive": 0,
+                  "unscored_negative": 0,
+                  "unknown": 0,
+                  "precision": 1.0,
+                  "recall": 0.575758,
+                  "f1": 0.730769,
+                  "false_positive_rate": 0.0,
+                  "coverage": 1.0,
+                  "graphs": 744,
+                  "units": 744,
+                  "scored": 744
+                }
+              },
+              "multiview": {
+                "hdfs": {
+                  "tp": 12,
+                  "fp": 14,
+                  "tn": 697,
+                  "fn": 14,
+                  "unscored_positive": 7,
+                  "unscored_negative": 0,
+                  "unknown": 0,
+                  "precision": 0.461538,
+                  "recall": 0.363636,
+                  "f1": 0.40678,
+                  "false_positive_rate": 0.019691,
+                  "coverage": 0.990591,
+                  "graphs": 744,
+                  "units": 744,
+                  "scored": 737
+                }
+              },
+              "readout": {
+                "hdfs": {
+                  "tp": 19,
+                  "fp": 0,
+                  "tn": 711,
+                  "fn": 14,
+                  "unscored_positive": 0,
+                  "unscored_negative": 0,
+                  "unknown": 0,
+                  "precision": 1.0,
+                  "recall": 0.575758,
+                  "f1": 0.730769,
+                  "false_positive_rate": 0.0,
+                  "coverage": 1.0,
+                  "graphs": 744,
+                  "units": 744,
+                  "scored": 744
+                }
+              }
+            },
+            "validation": {
+              "counts": {
+                "hdfs": {
+                  "tp": 18,
+                  "fp": 1,
+                  "tn": 780,
+                  "fn": 21,
+                  "unscored_positive": 0,
+                  "unscored_negative": 0,
+                  "unknown": 0,
+                  "precision": 0.947368,
+                  "recall": 0.461538,
+                  "f1": 0.62069,
+                  "false_positive_rate": 0.00128,
+                  "coverage": 1.0,
+                  "graphs": 820,
+                  "units": 820,
+                  "scored": 820
+                }
+              },
+              "multiview": {
+                "hdfs": {
+                  "tp": 10,
+                  "fp": 11,
+                  "tn": 770,
+                  "fn": 22,
+                  "unscored_positive": 7,
+                  "unscored_negative": 0,
+                  "unknown": 0,
+                  "precision": 0.47619,
+                  "recall": 0.25641,
+                  "f1": 0.333333,
+                  "false_positive_rate": 0.014085,
+                  "coverage": 0.991463,
+                  "graphs": 820,
+                  "units": 820,
+                  "scored": 813
+                }
+              },
+              "readout": {
+                "hdfs": {
+                  "tp": 18,
+                  "fp": 2,
+                  "tn": 779,
+                  "fn": 21,
+                  "unscored_positive": 0,
+                  "unscored_negative": 0,
+                  "unknown": 0,
+                  "precision": 0.9,
+                  "recall": 0.461538,
+                  "f1": 0.610169,
+                  "false_positive_rate": 0.002561,
+                  "coverage": 1.0,
+                  "graphs": 820,
+                  "units": 820,
+                  "scored": 820
+                }
+              }
+            },
+            "decision": {
+              "approved": true,
+              "reasons": []
+            },
+            "holdout": {
+              "counts": {
+                "tp": 32,
+                "fp": 0,
+                "tn": 1547,
+                "fn": 26,
+                "unscored_positive": 0,
+                "unscored_negative": 0,
+                "unknown": 0,
+                "precision": 1.0,
+                "recall": 0.551724,
+                "f1": 0.711111,
+                "false_positive_rate": 0.0,
+                "coverage": 1.0,
+                "graphs": 1605,
+                "units": 1605,
+                "scored": 1605,
+                "roc_auc": 0.808361,
+                "average_precision": 0.570945,
+                "intervals": {
+                  "f1": [
+                    0.58427,
+                    0.825
+                  ],
+                  "precision": [
+                    1.0,
+                    1.0
+                  ],
+                  "recall": [
+                    0.412698,
+                    0.702128
+                  ],
+                  "coverage": [
+                    1.0,
+                    1.0
+                  ],
+                  "method": "scene-bootstrap-95",
+                  "repetitions": 200,
+                  "defined": {
+                    "f1": 200,
+                    "precision": 200,
+                    "recall": 200,
+                    "coverage": 200
+                  }
+                }
+              },
+              "multiview": {
+                "tp": 18,
+                "fp": 22,
+                "tn": 1525,
+                "fn": 27,
+                "unscored_positive": 13,
+                "unscored_negative": 0,
+                "unknown": 0,
+                "precision": 0.45,
+                "recall": 0.310345,
+                "f1": 0.367347,
+                "false_positive_rate": 0.014221,
+                "coverage": 0.9919,
+                "graphs": 1605,
+                "units": 1605,
+                "scored": 1592,
+                "roc_auc": 0.685183,
+                "average_precision": 0.288616,
+                "intervals": {
+                  "f1": [
+                    0.22449,
+                    0.480769
+                  ],
+                  "precision": [
+                    0.282051,
+                    0.622222
+                  ],
+                  "recall": [
+                    0.180556,
+                    0.4375
+                  ],
+                  "coverage": [
+                    0.986916,
+                    0.995639
+                  ],
+                  "method": "scene-bootstrap-95",
+                  "repetitions": 200,
+                  "defined": {
+                    "f1": 200,
+                    "precision": 200,
+                    "recall": 200,
+                    "coverage": 200
+                  }
+                },
+                "paired_counts": {
+                  "delta": -0.343764,
+                  "p": 0.001,
+                  "permutations": 999,
+                  "method": "paired-scene/uncorrected"
+                }
+              },
+              "readout": {
+                "tp": 32,
+                "fp": 0,
+                "tn": 1547,
+                "fn": 26,
+                "unscored_positive": 0,
+                "unscored_negative": 0,
+                "unknown": 0,
+                "precision": 1.0,
+                "recall": 0.551724,
+                "f1": 0.711111,
+                "false_positive_rate": 0.0,
+                "coverage": 1.0,
+                "graphs": 1605,
+                "units": 1605,
+                "scored": 1605,
+                "roc_auc": 0.770256,
+                "average_precision": 0.580398,
+                "intervals": {
+                  "f1": [
+                    0.58427,
+                    0.825
+                  ],
+                  "precision": [
+                    1.0,
+                    1.0
+                  ],
+                  "recall": [
+                    0.412698,
+                    0.702128
+                  ],
+                  "coverage": [
+                    1.0,
+                    1.0
+                  ],
+                  "method": "scene-bootstrap-95",
+                  "repetitions": 200,
+                  "defined": {
+                    "f1": 200,
+                    "precision": 200,
+                    "recall": 200,
+                    "coverage": 200
+                  }
+                },
+                "paired_counts": {
+                  "delta": 0.0,
+                  "p": 1.0,
+                  "permutations": 999,
+                  "method": "paired-scene/uncorrected"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "bgl": {
+        "dropped": 0,
+        "runs": [
+          {
+            "seed": 613,
+            "unit": "event",
+            "splits": {
+              "fit": {
+                "assigned": 556,
+                "observations": 673,
+                "used_groups": 556,
+                "used_observations": 673,
+                "active": 139,
+                "positive": 91,
+                "unknown_activity": 3
+              },
+              "readout": {
+                "assigned": 354,
+                "observations": 399,
+                "used_groups": 354,
+                "used_observations": 399,
+                "active": 57,
+                "positive": 13,
+                "unknown_activity": 3
+              },
+              "calibration": {
+                "assigned": 160,
+                "observations": 163,
+                "used_groups": 160,
+                "used_observations": 163,
+                "active": 6,
+                "positive": 5,
+                "unknown_activity": 2
+              },
+              "select": {
+                "assigned": 177,
+                "observations": 189,
+                "used_groups": 177,
+                "used_observations": 189,
+                "active": 19,
+                "positive": 8,
+                "unknown_activity": 3
+              },
+              "gate": {
+                "assigned": 189,
+                "observations": 206,
+                "used_groups": 189,
+                "used_observations": 206,
+                "active": 26,
+                "positive": 13,
+                "unknown_activity": 3
+              },
+              "holdout": {
+                "assigned": 342,
+                "observations": 370,
+                "used_groups": 342,
+                "used_observations": 370,
+                "active": 40,
+                "positive": 13,
+                "unknown_activity": 6
+              }
+            },
+            "thresholds": {
+              "counts": 0.8483965784469345,
+              "multiview": 0.851993426754544,
+              "readout": 0.8685894259617613
+            },
+            "candidate": null,
+            "selection": {
+              "counts": {
+                "bgl": {
+                  "tp": 3,
+                  "fp": 2,
+                  "tn": 179,
+                  "fn": 5,
+                  "unscored_positive": 0,
+                  "unscored_negative": 0,
+                  "unknown": 0,
+                  "precision": 0.6,
+                  "recall": 0.375,
+                  "f1": 0.461538,
+                  "false_positive_rate": 0.01105,
+                  "coverage": 1.0,
+                  "graphs": 177,
+                  "units": 189,
+                  "scored": 189
+                }
+              },
+              "multiview": {
+                "bgl": {
+                  "tp": 0,
+                  "fp": 9,
+                  "tn": 10,
+                  "fn": 0,
+                  "unscored_positive": 8,
+                  "unscored_negative": 162,
+                  "unknown": 0,
+                  "precision": 0.0,
+                  "recall": 0.0,
+                  "f1": 0.0,
+                  "false_positive_rate": 0.473684,
+                  "coverage": 0.100529,
+                  "graphs": 177,
+                  "units": 189,
+                  "scored": 19
+                }
+              },
+              "readout": {
+                "bgl": {
+                  "tp": 3,
+                  "fp": 2,
+                  "tn": 179,
+                  "fn": 5,
+                  "unscored_positive": 0,
+                  "unscored_negative": 0,
+                  "unknown": 0,
+                  "precision": 0.6,
+                  "recall": 0.375,
+                  "f1": 0.461538,
+                  "false_positive_rate": 0.01105,
+                  "coverage": 1.0,
+                  "graphs": 177,
+                  "units": 189,
+                  "scored": 189
+                }
+              }
+            },
+            "validation": {
+              "counts": {
+                "bgl": {
+                  "tp": 5,
+                  "fp": 3,
+                  "tn": 190,
+                  "fn": 8,
+                  "unscored_positive": 0,
+                  "unscored_negative": 0,
+                  "unknown": 0,
+                  "precision": 0.625,
+                  "recall": 0.384615,
+                  "f1": 0.47619,
+                  "false_positive_rate": 0.015544,
+                  "coverage": 1.0,
+                  "graphs": 189,
+                  "units": 206,
+                  "scored": 206
+                }
+              },
+              "multiview": {
+                "bgl": {
+                  "tp": 0,
+                  "fp": 3,
+                  "tn": 22,
+                  "fn": 1,
+                  "unscored_positive": 12,
+                  "unscored_negative": 168,
+                  "unknown": 0,
+                  "precision": 0.0,
+                  "recall": 0.0,
+                  "f1": 0.0,
+                  "false_positive_rate": 0.12,
+                  "coverage": 0.126214,
+                  "graphs": 189,
+                  "units": 206,
+                  "scored": 26
+                }
+              },
+              "readout": {
+                "bgl": {
+                  "tp": 5,
+                  "fp": 1,
+                  "tn": 192,
+                  "fn": 8,
+                  "unscored_positive": 0,
+                  "unscored_negative": 0,
+                  "unknown": 0,
+                  "precision": 0.833333,
+                  "recall": 0.384615,
+                  "f1": 0.526316,
+                  "false_positive_rate": 0.005181,
+                  "coverage": 1.0,
+                  "graphs": 189,
+                  "units": 206,
+                  "scored": 206
+                }
+              }
+            },
+            "decision": {
+              "approved": false,
+              "reasons": [
+                "selection_insufficient"
+              ]
+            },
+            "holdout": {
+              "counts": {
+                "tp": 3,
+                "fp": 2,
+                "tn": 355,
+                "fn": 10,
+                "unscored_positive": 0,
+                "unscored_negative": 0,
+                "unknown": 0,
+                "precision": 0.6,
+                "recall": 0.230769,
+                "f1": 0.333333,
+                "false_positive_rate": 0.005602,
+                "coverage": 1.0,
+                "graphs": 342,
+                "units": 370,
+                "scored": 370,
+                "roc_auc": 0.946779,
+                "average_precision": 0.329064,
+                "intervals": {
+                  "f1": [
+                    0.0,
+                    0.6
+                  ],
+                  "precision": [
+                    0.0,
+                    1.0
+                  ],
+                  "recall": [
+                    0.0,
+                    0.466667
+                  ],
+                  "coverage": [
+                    1.0,
+                    1.0
+                  ],
+                  "method": "scene-bootstrap-95",
+                  "repetitions": 200,
+                  "defined": {
+                    "f1": 200,
+                    "precision": 195,
+                    "recall": 200,
+                    "coverage": 200
+                  }
+                }
+              },
+              "multiview": {
+                "tp": 0,
+                "fp": 20,
+                "tn": 19,
+                "fn": 1,
+                "unscored_positive": 12,
+                "unscored_negative": 318,
+                "unknown": 0,
+                "precision": 0.0,
+                "recall": 0.0,
+                "f1": 0.0,
+                "false_positive_rate": 0.512821,
+                "coverage": 0.108108,
+                "graphs": 342,
+                "units": 370,
+                "scored": 40,
+                "roc_auc": 0.461538,
+                "average_precision": 0.045455,
+                "intervals": {
+                  "f1": [
+                    0.0,
+                    0.0
+                  ],
+                  "precision": [
+                    0.0,
+                    0.0
+                  ],
+                  "recall": [
+                    0.0,
+                    0.0
+                  ],
+                  "coverage": [
+                    0.051136,
+                    0.17602
+                  ],
+                  "method": "scene-bootstrap-95",
+                  "repetitions": 200,
+                  "defined": {
+                    "f1": 200,
+                    "precision": 189,
+                    "recall": 200,
+                    "coverage": 200
+                  }
+                },
+                "paired_counts": {
+                  "delta": -0.333333,
+                  "p": 0.037,
+                  "permutations": 999,
+                  "method": "paired-scene/uncorrected"
+                }
+              },
+              "readout": {
+                "tp": 3,
+                "fp": 2,
+                "tn": 355,
+                "fn": 10,
+                "unscored_positive": 0,
+                "unscored_negative": 0,
+                "unknown": 0,
+                "precision": 0.6,
+                "recall": 0.230769,
+                "f1": 0.333333,
+                "false_positive_rate": 0.005602,
+                "coverage": 1.0,
+                "graphs": 342,
+                "units": 370,
+                "scored": 370,
+                "roc_auc": 0.94387,
+                "average_precision": 0.323712,
+                "intervals": {
+                  "f1": [
+                    0.0,
+                    0.6
+                  ],
+                  "precision": [
+                    0.0,
+                    1.0
+                  ],
+                  "recall": [
+                    0.0,
+                    0.466667
+                  ],
+                  "coverage": [
+                    1.0,
+                    1.0
+                  ],
+                  "method": "scene-bootstrap-95",
+                  "repetitions": 200,
+                  "defined": {
+                    "f1": 200,
+                    "precision": 195,
+                    "recall": 200,
+                    "coverage": 200
+                  }
+                },
+                "paired_counts": {
+                  "delta": 0.0,
+                  "p": 1.0,
+                  "permutations": 999,
+                  "method": "paired-scene/uncorrected"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "digest": "1cf6a48d2a399e6992344ef4576530e4203e5b81aead5f0690ecd2b59e7c19a7"
+  },
+  "digest": "e4aff1c109a35ad7970e6f74064900d7ab0ecc32d3ea4e56ced320d52d1358b4"
+}

@@ -1,0 +1,9 @@
+.v7ChronoReports{padding:14px;line-height:1.55}
+.v7ChronoReports>div{padding:12px 0;border-top:1px solid var(--line);margin-top:10px}
+.v7ChronoReports p{margin:5px 0 10px}
+.v7ChronoReports select,.v7ChronoReports input{display:block;width:100%;margin:9px 0;font-size:12px}
+.v7ChronoReports button{height:auto;white-space:normal;overflow-wrap:anywhere}
+.v7ChronoReports>div button{display:block;text-align:left;max-width:100%;margin-top:5px}
+.v7ChronoClock{display:flex;align-items:center;gap:7px;flex-wrap:wrap;padding:5px 14px;background:var(--bar);border-top:1px solid var(--line);font-size:12px;color:var(--muted)}
+.v7ChronoClock select{font-size:12px;max-width:48vw}
+.v7ChronoClock code{color:var(--accent)}

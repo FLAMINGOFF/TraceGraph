@@ -1,4 +1,4 @@
-image: tracegraph:6.0.0
+image: tracegraph:7.0.0
 replicas: 1
 secret: tracegraph-runtime
 caseClaim: tracegraph-cases

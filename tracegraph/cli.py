@@ -153,6 +153,12 @@ def cli(argv):
                                 'contrastive','graphmae','ensemble','extended'],default='all')
         if name in service.WORKBENCH:
             cmd.add_argument("--run", dest="run_id", required=True)
+        if name in ("v7", "board", "post"):
+            cmd.add_argument("--options", type=Path, help="local JSON object of operation parameters")
+            if name == "v7":
+                cmd.add_argument("--section", required=True,
+                                 choices=["time", "lab", "correlate", "council", "memory", "training"])
+                cmd.add_argument("--action")
         if name=="gate":
             cmd.add_argument("--required",action=argparse.BooleanOptionalAction,required=True)
         if name=="request":
@@ -347,6 +353,16 @@ def cli(argv):
         if not 1 <= interval <= 3600:
             raise ValueError('INVALID_RANGE')
         params = {k:v for k,v in args.items() if v is not None}
+        options = params.pop("options", None)
+        if options:
+            from .store import _strict_object
+            if options.is_symlink() or not options.is_file() or options.stat().st_size > 512 * 1024:
+                raise ValueError("INVALID_SOURCE")
+            body = json.loads(options.read_text("utf-8"), object_pairs_hook=_strict_object)
+            if not isinstance(body, dict) or any(k.startswith("_") or k in params or k in
+                    ("case_id", "run_id", "snapshot_id", "password", "user", "path") for k in body):
+                raise ValueError("INVALID_PARAMETERS")
+            params.update(body)
         if follow:
             import time
             try:

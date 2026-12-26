@@ -16,8 +16,8 @@ from . import federation, locker, organization, team_network as net
 from .cluster import Cluster
 from .federation import require
 
-READS={"search","timeline","history","identities","hypotheses","notes","tasks","review","trace"}
-COMMANDS=READS|{"note","annotate","decision","request"}
+READS={"board","search","timeline","history","identities","hypotheses","notes","tasks","review","trace"}
+COMMANDS=READS|{"post","note","annotate","decision","request"}
 
 
 def config(path, pin):
@@ -47,7 +47,7 @@ def schema():
                       params=dict(type="object",additionalProperties=False,properties=fields)))}}
         paths["/v1/"+method]={"post":dict(operationId=method,requestBody=dict(required=True,content=content),
             responses={"200":{"description":"Bounded engine result"},"403":{"description":"Request unavailable"}})}
-    return dict(openapi="3.1.0",info=dict(title="TraceGraph local investigations",version="6.0.0"),
+    return dict(openapi="3.1.0",info=dict(title="TraceGraph local investigations",version="7.0.0"),
         components=dict(securitySchemes={"certificate":dict(type="mutualTLS")}),
         security=[dict(certificate=[])],paths=paths)
 

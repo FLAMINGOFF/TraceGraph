@@ -3,14 +3,18 @@ import {Tools,pinned} from './Desk'
 import {EventRow,abbreviated,eventTitle,opInfo} from './model'
 import {Projection} from './Chronosphere'
 import type {Playback} from './Reconstruction'
-import type {Queue} from './Operations'
+
 
 type RecordRow=EventRow & {principal?:string;boundary?:boolean;scope?:string}
 type Reading={frame:number;host:number;lane:number;stack:number;id:string;event:RecordRow;alarm:boolean;name:string}
-type Timeline={events:RecordRow[];next_offset:number|null}
+export type Receipt={sid:string;received_us:number|null;seq:number|null}
+export type Alert={title:string;source:string;event_ids:string[]}
+export type Frame={events:RecordRow[];next_offset:number|null;links:Tools['trace']['links'];at:number
+  alerts:Alert[];tracks:Playback['tracks'];limited:boolean;receipts:Receipt[];clock:Receipt;receipts_limited:boolean;projected:boolean}
 export type Chronicle={
   times:number[];rows:Reading[];hosts:string[];tracks:Playback['tracks']
-  links:Tools['trace']['links'];limited:boolean;alerts:Queue['alerts'];failed:string[];next:number|null
+  links:Tools['trace']['links'];limited:boolean;alerts:Alert[];failed:string[];next:number|null
+  receipts:Receipt[];clock:Receipt;offset:number
 }
 const domain=(e:RecordRow)=>{
   if(['alert'].includes(e.op))return 5
@@ -20,22 +24,16 @@ const domain=(e:RecordRow)=>{
   if(['create','process'].includes(e.op)||e.actor)return 1
   return 0
 }
-export async function reconstruct(p:Tools,offset:number):Promise<Chronicle>{
-  const {query,t,trace}=p
-  const [timeline,machine,queue]=await Promise.allSettled([
-    call('timeline',{...p.refCase,limit:1000,offset,start:query.start,end:query.end}) as Promise<Timeline>,
-    call('insight',{...pinned(p),section:'machine',masked:p.masked,language:t('zh','en')}) as Promise<{machine:Playback;limited:boolean}>,
-    call('operations',{...pinned(p),source:'auto',action:'review',masked:p.masked}) as Promise<Queue>,
-  ])
+export const frameArgs=(p:Tools,offset:number,receipt?:number,at?:number)=>({
+  ...pinned(p),section:'time',action:'frame',masked:p.masked,language:p.t('zh','en'),offset,receipt,at
+})
+export async function reconstruct(p:Tools,offset:number,receipt?:number):Promise<Chronicle>{
+  const {t}=p
+  const page:Frame=await call('v7',frameArgs(p,offset,receipt))
   const failed=[]
-  if(timeline.status==='rejected')failed.push(t('时间线','Timeline'))
-  if(machine.status==='rejected')failed.push(t('状态','State'))
-  if(queue.status==='rejected')failed.push(t('规则','Rules'))
-  const page=timeline.status==='fulfilled'?timeline.value:undefined
-  const playback=machine.status==='fulfilled'?machine.value:undefined
-  const alerts=queue.status==='fulfilled'?queue.value.alerts:[]
-  const source:RecordRow[]=page?.events??[...trace.events,...trace.context]
-  const events=Array.from(new Map(source.filter(e=>!e.boundary).map(e=>[e.id,e])).values())
+  if(!page.projected)failed.push(t('请缩小时间窗','Reduce window'))
+  if(page.receipts_limited)failed.push(t('仅列最近 256 次发布','Last 256 publications'))
+  const {alerts,events}=page
   const times=Array.from(new Set(events.map(e=>e.hi))).sort((a,b)=>a-b)
   const index=new Map(times.map((when,i)=>[when,i]))
   const alarms=new Set(alerts.flatMap(a=>a.event_ids))
@@ -53,9 +51,9 @@ export async function reconstruct(p:Tools,offset:number):Promise<Chronicle>{
     const name=opInfo(event.op,t).label+' · '+abbreviated(eventTitle(shown),17)
     return {frame,host,lane,stack,event,name,id:event.id,alarm:lane===5||alarms.has(event.id)}
   })
-  const limited=offset>0||!!page?.next_offset||!!playback?.limited||!!playback?.machine.limited||
-    trace.truncated||events.length<source.length||!!failed.length
-  return {times,hosts,rows,links:trace.links,tracks:playback?.machine.tracks??[],alerts,limited,failed,next:page?.next_offset??null}
+  return {times,hosts,rows,links:page.links,tracks:page.tracks,alerts,limited:page.limited,failed,next:page.next_offset,
+    receipts:page.receipts,clock:page.clock,offset}
+
 }
 
 const categories=['actor','version','network','create']
@@ -75,7 +73,7 @@ export function at(book:Chronicle,frame:number,selected:string){
   }
   const scene:Projection={
     nodes:visible.map(row=>[row.frame,row.host,row.lane,row.stack]),edges,
-    frame,frames:book.times.length,hosts:book.hosts.length,selected:lookup.get(focused?.id??'')??-1,
+    frame,frames:frame+1,hosts:Math.max(...complete.map(r=>r.host))+1,selected:lookup.get(focused?.id??'')??-1,
   }
   const tracks=book.tracks.flatMap(track=>{
     const changes=track.changes.filter(e=>byID.has(e.event_id))

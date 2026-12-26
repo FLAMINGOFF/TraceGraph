@@ -23,8 +23,8 @@ ROLES = {"admin", "analyst", "viewer"}
 APPROVALS={"tasks","request","decision","gate"}
 TEAM = APPROVALS | {"unlock", "lock", "grant", "revoke", "members", "note", "notes"}
 ADMIN = {"gate", "grant", "revoke", "members"}
-WRITES = {"request","decision","import", "poll", "seal", "sign", "transfer", "export", "note", "knowledge", "annotate", "journal_save"}
-READ_ONLY = {"tasks","search", "snapshots", "audit", "manifest", "reconcile", "notes", "members", "review", "journal_list"}
+WRITES = {"post", "request","decision","import", "poll", "seal", "sign", "transfer", "export", "note", "knowledge", "annotate", "journal_save"}
+READ_ONLY = {"board", "tasks","search", "snapshots", "audit", "manifest", "reconcile", "notes", "members", "review", "journal_list"}
 ARCHIVE = re.compile(r"TraceGraph-[0-9a-f]{16}\.tgcase")
 
 
